@@ -34,6 +34,8 @@ export interface RemoteFlags {
   uid: number
   isRead: boolean
   isFlagged: boolean
+  /** Gmail's id for the message, the same in every folder that shows it. Null on other servers. */
+  emailId: string | null
 }
 
 export interface RemoteMessage extends RemoteFlags {

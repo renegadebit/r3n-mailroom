@@ -86,7 +86,7 @@ export function createMessageRepository(db: Db) {
     if (q.folderId !== null) {
       where.push('m.folder_id = ?')
       params.push(q.folderId)
-    }
+    } else where.push('m.is_primary = 1') // across folders, count each message once
     return { where, params }
   }
   const clause = (where: string[]) => (where.length ? `WHERE ${where.join(' AND ')}` : '')

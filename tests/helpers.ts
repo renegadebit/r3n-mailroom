@@ -47,6 +47,7 @@ export const remoteMessage = (uid: number, over: Partial<RemoteMessage> = {}): R
   uid,
   isRead: false,
   isFlagged: false,
+  emailId: null,
   messageId: `<${uid}@example.com>`,
   senderName: 'Ann',
   senderAddress: 'ann@example.com',

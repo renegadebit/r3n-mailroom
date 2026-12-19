@@ -231,6 +231,58 @@ describe('synchronisation', () => {
     expect(after.find((f) => f.path === 'Archive/2024')).toMatchObject({ onServer: false, localCount: 1 })
   })
 
+  describe('on Gmail, where folders are labels', () => {
+    const gmail = ['ID', 'SPECIAL-USE', 'NAMESPACE', 'UIDPLUS', 'X-GM-EXT-1']
+    const labelled = async () => {
+      const t = await setup({ messages: generateMessages(30), plugins: gmail })
+      const uids = t.server.control.listMessages('INBOX').map((m) => m.uid)
+      t.server.control.copyMessages('INBOX', uids.slice(0, 10), 'Archive')
+      return { ...t, uids }
+    }
+
+    it('counts a message with two labels once, but shows it in both folders', async () => {
+      const t = await labelled()
+      await t.sync()
+      await t.sync(t.folder('Archive').id)
+      expect(t.messages().total).toBe(30)
+      expect(t.messages({ folderId: t.folder('INBOX').id }).total).toBe(30)
+      expect(t.messages({ folderId: t.folder('Archive').id }).total).toBe(10)
+      expect(t.senders().rows.reduce((n, s) => n + s.messageCount, 0)).toBe(30)
+      expect(t.repos.dashboard.summary()).toMatchObject({ messageCount: 30, accounts: [{ syncedFolders: 2 }] })
+    })
+
+    it('keeps counting a message while any label remains', async () => {
+      const t = await labelled()
+      await t.sync()
+      await t.sync(t.folder('Archive').id)
+      t.server.control.expungeMessages('INBOX', t.uids.slice(0, 4))
+      expect(await t.sync()).toMatchObject({ removed: 4 })
+      expect(t.messages().total).toBe(30)
+      t.server.control.expungeMessages('Archive', t.server.control.listMessages('Archive').map((m) => m.uid))
+      expect(await t.sync(t.folder('Archive').id)).toMatchObject({ removed: 10 })
+      expect(t.messages().total).toBe(26)
+    })
+
+    it('adds ids to messages stored before ids were recorded, without downloading them again', async () => {
+      const t = await labelled()
+      await t.sync()
+      await t.sync(t.folder('Archive').id)
+      t.db.prepare(`UPDATE messages SET email_id = NULL, is_primary = 1`).run()
+      expect(t.messages().total).toBe(40)
+      expect(await t.sync()).toMatchObject({ added: 0, updated: 0 })
+      expect(await t.sync(t.folder('Archive').id)).toMatchObject({ added: 0, updated: 0 })
+      expect(t.messages().total).toBe(30)
+    })
+  })
+
+  it('counts real copies on other servers separately', async () => {
+    const t = await setup({ messages: generateMessages(5) })
+    t.server.control.copyMessages('INBOX', t.server.control.listMessages('INBOX').map((m) => m.uid), 'Archive')
+    await t.sync()
+    await t.sync(t.folder('Archive').id)
+    expect(t.messages().total).toBe(10)
+  })
+
   it('groups senders by normalised address', async () => {
     const day = (n: number) => new Date(Date.UTC(2025, 0, n))
     const t = await setup({

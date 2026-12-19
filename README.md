@@ -93,7 +93,7 @@ Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot cr
 ### Things to know about the data
 
 - Senders are grouped by lower-cased address. `name+tag@` and `name@` stay separate.
-- A message that is in two synchronised folders counts twice. This matters most for Gmail's All Mail.
+- Gmail shows one message in several folders, because its folders are labels. Totals that span folders count it once. On other servers, copies in different folders are separate messages and count separately.
 - "Received" is the server's delivery date. The sender's own date appears when you hover over it.
 - Changing an account's server or username clears its local messages, because it may be a different mailbox.
 

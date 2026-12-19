@@ -20,16 +20,23 @@ export function createSyncRepository(db: Db) {
   const addSeen = db.prepare<[number]>(`INSERT OR IGNORE INTO sync_seen (uid) VALUES (?)`)
   const setOpened = db.prepare(`UPDATE folders SET uid_validity = ?, message_count = ? WHERE id = ?`)
   const deleteStale = db.prepare(`DELETE FROM messages WHERE folder_id = ? AND uid_validity <> ?`)
-  const findByUid = db.prepare<[number, number, number], { id: number; is_read: number; is_flagged: number }>(
-    `SELECT id, is_read, is_flagged FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
+  const findByUid = db.prepare<[number, number, number], { id: number; is_read: number; is_flagged: number; email_id: string | null }>(
+    `SELECT id, is_read, is_flagged, email_id FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
   )
   const setFlags = db.prepare(`UPDATE messages SET is_read = ?, is_flagged = ? WHERE id = ?`)
+  // For messages stored before ids were recorded.
+  const setEmailId = db.prepare(
+    `UPDATE messages SET email_id = @emailId,
+       is_primary = NOT EXISTS (SELECT 1 FROM messages o WHERE o.account_id = @accountId AND o.email_id = @emailId AND o.id <> @id)
+     WHERE id = @id`
+  )
   const deleteUnseen = db.prepare<[number]>(`DELETE FROM messages WHERE folder_id = ? AND uid NOT IN (SELECT uid FROM sync_seen)`)
   const insert = db.prepare(
     `INSERT INTO messages (account_id, folder_id, uid_validity, uid, message_id, sender_key, sender_name, sender_address, recipients,
-                           subject, received_at, sent_at, size, is_read, is_flagged, attachment_count)
+                           subject, received_at, sent_at, size, is_read, is_flagged, attachment_count, email_id, is_primary)
      VALUES (@accountId, @folderId, @uidValidity, @uid, @messageId, @senderKey, @senderName, @senderAddress, @recipients,
-             @subject, @receivedAt, @sentAt, @size, @isRead, @isFlagged, @attachmentCount)
+             @subject, @receivedAt, @sentAt, @size, @isRead, @isFlagged, @attachmentCount, @emailId,
+             NOT EXISTS (SELECT 1 FROM messages o WHERE o.account_id = @accountId AND o.email_id = @emailId))
      ON CONFLICT (folder_id, uid_validity, uid) DO NOTHING`
   )
   const finish = db.prepare(
@@ -52,8 +59,12 @@ export function createSyncRepository(db: Db) {
       const row = findByUid.get(target.folderId, target.uidValidity, f.uid)
       const isRead = f.isRead ? 1 : 0
       const isFlagged = f.isFlagged ? 1 : 0
-      if (!row) missing.push(f.uid)
-      else if (row.is_read !== isRead || row.is_flagged !== isFlagged) {
+      if (!row) {
+        missing.push(f.uid)
+        continue
+      }
+      if (f.emailId && !row.email_id) setEmailId.run({ id: row.id, accountId: target.accountId, emailId: f.emailId })
+      if (row.is_read !== isRead || row.is_flagged !== isFlagged) {
         setFlags.run(isRead, isFlagged, row.id)
         updated++
       }

@@ -65,14 +65,14 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
   }
 
   /** Fetch one batch. If the server chokes on a message, retry singly so one bad message cannot block a folder. */
-  async function fetchBatch(client: ImapFlow, uids: number[], signal: AbortSignal): Promise<{ messages: RemoteMessage[]; skipped: number }> {
+  async function fetchBatch(client: ImapFlow, uids: number[], metadata: FetchQueryObject, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; skipped: number }> {
     const collect = async (range: string, query: FetchQueryObject) => {
       const found: FetchMessageObject[] = []
       for await (const msg of client.fetch(range, query, { uid: true })) found.push(msg)
       return found.filter((m) => m.envelope).map(toRemoteMessage)
     }
     try {
-      return { messages: await collect(toUidSet(uids), METADATA), skipped: 0 }
+      return { messages: await collect(toUidSet(uids), metadata), skipped: 0 }
     } catch (err) {
       if (signal.aborted || !client.usable) throw err
     }
@@ -80,7 +80,7 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
     let skipped = 0
     for (const uid of uids) {
       try {
-        messages.push(...(await collect(String(uid), METADATA)))
+        messages.push(...(await collect(String(uid), metadata)))
       } catch (err) {
         if (signal.aborted || !client.usable) throw err
         skipped++
@@ -126,6 +126,9 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
           })
           await sink.opened({ uidValidity: Number(box.uidValidity), messageCount: box.exists })
 
+          // Only Gmail's ids mean one message in several folders; OBJECTID ids also match real copies.
+          const emailId = client.capabilities.has('X-GM-EXT-1') && !client.capabilities.has('OBJECTID')
+
           // Pass 1: UIDs and flags of everything. Finds new, changed and removed messages, and
           // anything an earlier interrupted run left out.
           const missing: number[] = []
@@ -135,7 +138,7 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
               if (batch.length) for (const uid of await sink.flags(batch)) missing.push(uid)
               batch = []
             }
-            for await (const msg of client.fetch('1:*', { uid: true, flags: true }, { uid: true })) {
+            for await (const msg of client.fetch('1:*', { uid: true, flags: true, emailId }, { uid: true })) {
               batch.push(toFlags(msg))
               if (batch.length >= flagBatch) await flush()
             }
@@ -148,7 +151,7 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
           missing.sort((a, b) => b - a)
           for (let i = 0; i < missing.length; i += messageBatch) {
             if (signal.aborted) throw cancelled()
-            const { messages, skipped } = await fetchBatch(client, missing.slice(i, i + messageBatch), signal)
+            const { messages, skipped } = await fetchBatch(client, missing.slice(i, i + messageBatch), { ...METADATA, emailId }, signal)
             await sink.messages(messages, skipped)
           }
         },

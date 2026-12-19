@@ -58,8 +58,8 @@ const recipients = (kind: Recipient['kind'], list: MessageAddressObject[] | unde
     .map((a) => ({ kind, name: cleanText(a.name, 200), address: cleanText(a.address, MAX_ADDRESS) }))
     .filter((r) => r.address || r.name)
 
-export function toFlags(msg: Pick<FetchMessageObject, 'uid' | 'flags'>): RemoteFlags {
-  return { uid: msg.uid, isRead: msg.flags?.has('\\Seen') ?? false, isFlagged: msg.flags?.has('\\Flagged') ?? false }
+export function toFlags(msg: Pick<FetchMessageObject, 'uid' | 'flags' | 'emailId'>): RemoteFlags {
+  return { uid: msg.uid, isRead: msg.flags?.has('\\Seen') ?? false, isFlagged: msg.flags?.has('\\Flagged') ?? false, emailId: msg.emailId ?? null }
 }
 
 export function toRemoteMessage(msg: FetchMessageObject): RemoteMessage {
