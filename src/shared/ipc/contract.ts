@@ -1,0 +1,61 @@
+/**
+ * Typed IPC contract: for every channel, the Zod schema its input must satisfy
+ * and the TypeScript type of its output. The main process registers exactly one
+ * handler per channel (enforced by types) and validates input at runtime.
+ */
+import { z } from 'zod'
+import type { Account, AppInfo, AppSettings, ConnectionTestResult, DashboardSummary, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
+import {
+  accountIdSchema,
+  accountSaveSchema,
+  accountTestSchema,
+  folderIdSchema,
+  idInputSchema,
+  messageQuerySchema,
+  senderQuerySchema,
+  settingsUpdateSchema
+} from '../schemas'
+import type { IpcChannel } from './channels'
+
+interface ChannelDef<I extends z.ZodType, O> {
+  input: I
+  /** Phantom: carries the output type only. */
+  output?: O
+}
+const def =
+  <O>() =>
+  <I extends z.ZodType>(input: I): ChannelDef<I, O> => ({ input })
+const none = z.undefined()
+
+export const ipcContract = {
+  'app:getInfo': def<AppInfo>()(none),
+  'app:openDataFolder': def<void>()(none),
+  'app:openLogFolder': def<void>()(none),
+  /** The renderer reports unexpected errors here so they reach the log file. */
+  'app:logError': def<void>()(
+    z.object({ source: z.string().max(100), message: z.string().max(2000), stack: z.string().max(8000).nullable() }).strict()
+  ),
+  'settings:get': def<AppSettings>()(none),
+  'settings:update': def<AppSettings>()(settingsUpdateSchema),
+  'dashboard:summary': def<DashboardSummary>()(none),
+  'accounts:list': def<Account[]>()(none),
+  'accounts:save': def<Account>()(accountSaveSchema),
+  'accounts:test': def<ConnectionTestResult>()(accountTestSchema),
+  /** Removes the account, its password and its local messages. Nothing changes on the server. */
+  'accounts:delete': def<void>()(idInputSchema),
+  'folders:list': def<Folder[]>()(accountIdSchema),
+  /** Ask the server for its folders and counts. */
+  'folders:refresh': def<Folder[]>()(accountIdSchema),
+  'sync:start': def<SyncStatus>()(folderIdSchema),
+  'sync:cancel': def<void>()(folderIdSchema),
+  'sync:status': def<SyncStatus[]>()(none),
+  'messages:list': def<Page<MessageRow>>()(messageQuerySchema),
+  'senders:list': def<Page<SenderRow>>()(senderQuerySchema)
+} satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
+
+export type IpcContract = typeof ipcContract
+/** What the renderer sends (before defaults/transforms). */
+export type ChannelInput<C extends IpcChannel> = z.input<IpcContract[C]['input']>
+/** What the handler receives (after validation, defaults and transforms). */
+export type ChannelParsedInput<C extends IpcChannel> = z.output<IpcContract[C]['input']>
+export type ChannelOutput<C extends IpcChannel> = IpcContract[C] extends ChannelDef<z.ZodType, infer O> ? O : never

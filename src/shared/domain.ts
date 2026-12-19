@@ -1,0 +1,150 @@
+/** Domain types shared by the main process, the renderer and the tests. Timestamps are ISO-8601 UTC. */
+
+export type ThemePreference = 'light' | 'dark' | 'system'
+
+/** `tls`: encrypted from the first byte (usually 993). `starttls`: must upgrade before login (usually 143). */
+export const CONNECTION_SECURITY = ['tls', 'starttls'] as const
+export type ConnectionSecurity = (typeof CONNECTION_SECURITY)[number]
+
+export const PAGE_SIZES = [100, 200, 500] as const
+export type PageSize = (typeof PAGE_SIZES)[number]
+
+export interface AppSettings {
+  theme: ThemePreference
+  sidebarCollapsed: boolean
+  messagesPerPage: PageSize
+}
+
+export interface AppInfo {
+  appName: string
+  version: string
+  electronVersion: string
+  platform: string
+  databasePath: string
+  schemaVersion: number
+  latestSchemaVersion: number
+}
+
+/** Never carries the password: only whether one is stored. */
+export interface Account {
+  id: number
+  name: string
+  email: string
+  host: string
+  port: number
+  security: ConnectionSecurity
+  username: string
+  hasPassword: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ConnectionTestResult {
+  folderCount: number
+  durationMs: number
+}
+
+export interface Folder {
+  id: number
+  accountId: number
+  path: string
+  name: string
+  /** Nesting level, for indentation. */
+  depth: number
+  /** IMAP special use such as `\Inbox`, `\Sent` or `\Trash`. */
+  specialUse: string | null
+  /** False for containers that cannot hold messages. */
+  selectable: boolean
+  /** False when the server no longer lists a folder that still has local messages. */
+  onServer: boolean
+  /** Counts on the server when last checked; null if never reported. */
+  messageCount: number | null
+  unreadCount: number | null
+  /** Messages stored locally. */
+  localCount: number
+  lastSyncedAt: string | null
+}
+
+export interface Recipient {
+  kind: 'to' | 'cc' | 'bcc'
+  name: string
+  address: string
+}
+
+export interface MessageRow {
+  id: number
+  accountId: number
+  accountName: string
+  folderId: number
+  folderPath: string
+  senderKey: string
+  senderName: string
+  senderAddress: string
+  recipients: Recipient[]
+  subject: string
+  /** When the server received it. */
+  receivedAt: string
+  /** The Date header, which the sender controls. */
+  sentAt: string | null
+  size: number
+  isRead: boolean
+  isFlagged: boolean
+  /** Null when the server did not report the message structure. */
+  attachmentCount: number | null
+}
+
+export interface Page<T> {
+  rows: T[]
+  total: number
+}
+
+export interface SenderRow {
+  /** Normalised address that groups the messages; '' when messages had no sender address. */
+  senderKey: string
+  name: string
+  messageCount: number
+  unreadCount: number
+  totalSize: number
+  firstReceivedAt: string
+  lastReceivedAt: string
+}
+
+export const SYNC_ACTIVE_STATES = ['queued', 'running'] as const
+export type SyncState = (typeof SYNC_ACTIVE_STATES)[number] | 'done' | 'error' | 'cancelled'
+
+export interface SyncStatus {
+  folderId: number
+  accountId: number
+  accountName: string
+  folderPath: string
+  state: SyncState
+  phase: 'connecting' | 'checking' | 'downloading'
+  /** Progress within the current phase. */
+  processed: number
+  total: number
+  added: number
+  updated: number
+  removed: number
+  /** Messages the server could not describe; tried again next time. */
+  skipped: number
+  error: string | null
+}
+
+export interface DashboardSummary {
+  messageCount: number
+  unreadCount: number
+  senderCount: number
+  totalSize: number
+  accounts: {
+    id: number
+    name: string
+    email: string
+    messageCount: number
+    unreadCount: number
+    totalSize: number
+    syncedFolders: number
+    lastSyncedAt: string | null
+  }[]
+}
+
+export const isSyncActive = (s: Pick<SyncStatus, 'state'> | undefined): boolean => s?.state === 'queued' || s?.state === 'running'

@@ -1,0 +1,33 @@
+appId: uk.r3n.mailroom
+productName: R3N Mailroom
+copyright: Copyright © R3N. Licensed under GPL-3.0-or-later.
+directories:
+  output: release
+  buildResources: resources
+# Only the built app and the licence. Name the build folders explicitly: out/ can hold other files.
+files:
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+  - package.json
+  - LICENSE
+asarUnpack:
+  - node_modules/better-sqlite3/**
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: resources/icon.ico
+  artifactName: R3N-Mailroom-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: R3N Mailroom
+  # Uninstalling never deletes the data in %APPDATA%\R3N Mailroom.
+  deleteAppDataOnUninstall: false

@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+/* Built-in daisyUI themes are disabled; R3N uses its own black and red themes below. */
+@plugin 'daisyui' {
+  themes: false;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'r3n-light';
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(96.5% 0.002 17);
+  --color-base-300: oklch(91.5% 0.004 17);
+  --color-base-content: oklch(16% 0.005 17);
+  --color-primary: oklch(52% 0.215 27);
+  --color-primary-content: oklch(99% 0 0);
+  --color-secondary: oklch(20% 0.005 17);
+  --color-secondary-content: oklch(98% 0 0);
+  --color-accent: oklch(42% 0.17 25);
+  --color-accent-content: oklch(98% 0 0);
+  --color-neutral: oklch(15% 0.004 17);
+  --color-neutral-content: oklch(93% 0.003 17);
+  --color-info: oklch(55% 0.13 240);
+  --color-info-content: oklch(98% 0 0);
+  --color-success: oklch(50% 0.13 150);
+  --color-success-content: oklch(98% 0 0);
+  --color-warning: oklch(70% 0.16 70);
+  --color-warning-content: oklch(20% 0.02 70);
+  --color-error: oklch(55% 0.22 22);
+  --color-error-content: oklch(99% 0 0);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.375rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'r3n-dark';
+  default: false;
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: oklch(15% 0.004 17);
+  --color-base-200: oklch(12% 0.004 17);
+  --color-base-300: oklch(24% 0.008 17);
+  --color-base-content: oklch(92% 0.004 17);
+  --color-primary: oklch(58% 0.225 27);
+  --color-primary-content: oklch(99% 0 0);
+  --color-secondary: oklch(30% 0.01 17);
+  --color-secondary-content: oklch(95% 0 0);
+  --color-accent: oklch(48% 0.19 25);
+  --color-accent-content: oklch(98% 0 0);
+  --color-neutral: oklch(9% 0.003 17);
+  --color-neutral-content: oklch(90% 0.004 17);
+  --color-info: oklch(68% 0.12 240);
+  --color-info-content: oklch(15% 0.02 240);
+  --color-success: oklch(70% 0.15 150);
+  --color-success-content: oklch(15% 0.03 150);
+  --color-warning: oklch(78% 0.15 75);
+  --color-warning-content: oklch(18% 0.02 75);
+  --color-error: oklch(66% 0.21 22);
+  --color-error-content: oklch(12% 0.02 22);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.375rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@layer base {
+  html {
+    font-size: 15px;
+  }
+  body {
+    @apply bg-base-100 text-base-content antialiased;
+    overflow: hidden;
+  }
+}
+
+@layer components {
+  .num {
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+  .page {
+    @apply flex h-full min-h-0 flex-col;
+  }
+  .page-toolbar {
+    @apply flex items-center gap-2 border-b border-base-300 px-4 py-2;
+  }
+  .page-body {
+    @apply min-h-0 flex-1 overflow-auto;
+  }
+  .data-table th {
+    @apply bg-base-200 font-semibold;
+  }
+}
+
+/* Unlayered so it takes precedence over daisyUI. These lists are long, so rows are tight. */
+.data-table.table-sm :where(th, td) {
+  @apply px-3 py-[3px] text-[13px];
+}
+
+/* Unlayered so it takes precedence over daisyUI's menu styles.
+   Black sidebar with red active item, in both light and dark themes. */
+.sidebar {
+  @apply bg-neutral text-neutral-content;
+  border-color: color-mix(in oklch, var(--color-neutral-content) 12%, transparent);
+}
+/* Ghost buttons use base colours directly rather than inheriting sidebar text. */
+.sidebar .btn-ghost {
+  --color-base-content: var(--color-neutral-content);
+  --color-base-200: var(--color-neutral);
+}
+.sidebar .menu a:hover {
+  background-color: color-mix(in oklch, var(--color-neutral-content) 10%, transparent);
+}
+.sidebar .menu a.menu-active {
+  @apply bg-primary text-primary-content;
+}

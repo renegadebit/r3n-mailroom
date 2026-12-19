@@ -1,0 +1,50 @@
+{
+  "name": "r3n-mailroom",
+  "productName": "R3N Mailroom",
+  "version": "0.1.0",
+  "description": "Local-first desktop email management: organise, review and clean up mail by sender",
+  "main": "./out/main/index.js",
+  "author": "R3N",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test": "node scripts/run-tests.mjs run",
+    "test:watch": "node scripts/run-tests.mjs",
+    "smoke": "electron-vite build && node scripts/smoke.mjs",
+    "smoke:packaged": "node scripts/smoke.mjs --packaged",
+    "postinstall": "electron-builder install-app-deps",
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "imapflow": "^2.15.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.15.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "daisyui": "^5.8.3",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "imapkit": "^6.5.0",
+    "pinia": "^4.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1",
+    "vue-tsc": "^3.4.0"
+  }
+}

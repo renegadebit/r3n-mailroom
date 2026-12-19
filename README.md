@@ -1,0 +1,121 @@
+# R3N Mailroom
+
+A local-first desktop app for getting a mailbox under control. Mailroom treats email as a set of records to organise, not a stream to scroll: it copies message details from your IMAP account to your computer, then lets you search, sort and group them by sender.
+
+There is no cloud service, subscription or tracking. It is a sibling of [R3N Ledger](https://github.com/renegadebit/r3n-ledger) and shares its look and conventions.
+
+## Current scope (Stage 1)
+
+**Working now**
+
+- Add, edit, test and remove any number of IMAP accounts, over TLS or required STARTTLS.
+- List an account's folders with message and unread counts.
+- Synchronise message details from the folders you choose, with progress and cancel.
+- **Inbox**: search, sort, filter and page through synchronised messages.
+- **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
+
+**Not built yet**: Cleanup Queue and Rules (both are placeholders), reading message bodies, sending email, and automatic or background synchronisation.
+
+**Stage 1 is read-only.** Mailroom cannot mark, move or delete anything on your mail server.
+
+Windows is the current target. Nothing is deliberately Windows-only, but other systems are untested.
+
+## Set up for development
+
+You need Node.js 22.12 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+Electron downloads its own binary the first time it runs.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Run the app with hot reload |
+| `npm test` | Run the tests, including synchronisation against a local IMAP server |
+| `npm run typecheck` | Check main, preload, shared and renderer types |
+| `npm run build` | Typecheck and compile into `out/` |
+| `npm run smoke` | Build, then drive the real app end to end against a local IMAP server |
+| `npm run dist` | Build a Windows installer in `release/` (unsigned) |
+| `npm run smoke:packaged` | Run the same check on the packaged app |
+| `npx electron scripts/make-icons.cjs` | Regenerate icons from `resources/r3n-mailroom-icon.svg` |
+
+Set `R3N_DB_PATH` to an absolute path to use a separate development database.
+
+## Connect an account
+
+In **Accounts**, choose **Add account**, enter the details from your provider, and use **Test connection** before saving. Then choose **Synchronise** beside a folder.
+
+For **Zoho Mail**:
+
+1. Turn on IMAP access in Zoho Mail's settings, under Mail Accounts.
+2. Use port `993` with TLS. The server is usually `imap.zoho.com` for personal accounts and `imappro.zoho.com` for addresses on your own domain. Accounts in other regions use another ending, such as `.eu` or `.in`. Zoho shows the right one on the same settings page.
+3. Use your full email address as the username. If you have two-factor authentication on, create an application-specific password and use that.
+
+## Architecture
+
+```
+Renderer (Vue 3, Pinia)          Main process                          Mail engine (utility process)
+sandboxed, no Node      ──IPC──▶ Zod-validated handlers      ──port──▶ ImapFlow: LIST, STATUS,
+                        ◀─────── services → repositories     ◀──────── EXAMINE, FETCH
+                                 → SQLite
+```
+
+| Location | Responsibility |
+| --- | --- |
+| `src/shared/` | Domain types, Zod schemas and the typed IPC contract |
+| `src/preload/` | The bridge: `invoke()` and `on()`, each limited to an allowlist |
+| `src/main/ipc/` | Validation, dispatch and error envelopes |
+| `src/main/services/` | Accounts, credentials and the synchronisation queue |
+| `src/main/repositories/` | SQL only |
+| `src/main/db/` | Connection and append-only migrations |
+| `src/main/engine/` | The mail engine and its message protocol |
+| `src/renderer/src/` | Interface |
+
+To add an IPC channel, name it in `channels.ts`, describe it in `contract.ts` and implement it in `handlers.ts`. The compiler reports a missing step.
+
+### The mail engine is replaceable
+
+`src/main/engine/types.ts` defines `MailEngine`: three methods that exchange plain data. The engine knows nothing about the database or the interface. In the app it runs in its own process, so parsing mail cannot freeze the window. A native implementation could replace it without changes elsewhere.
+
+### How synchronisation works
+
+Folders synchronise one at a time. Each run:
+
+1. Opens the folder with `EXAMINE`, which is read-only. If its UIDVALIDITY has changed, the old UIDs mean nothing, so the local copy of that folder is dropped.
+2. Reads the UID and flags of every message. This updates read and flagged status, removes messages that are gone from the server, and finds which ones are missing locally.
+3. Downloads details of the missing messages, newest first, in batches of 200. Each batch is stored before the next is requested.
+
+Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot create duplicates. A run that is cancelled or loses its connection keeps what it stored, and the next run fetches the rest. Bodies and attachments are never downloaded; attachment counts come from the message structure.
+
+### Things to know about the data
+
+- Senders are grouped by lower-cased address. `name+tag@` and `name@` stay separate.
+- A message that is in two synchronised folders counts twice. This matters most for Gmail's All Mail.
+- "Received" is the server's delivery date. The sender's own date appears when you hover over it.
+- Changing an account's server or username clears its local messages, because it may be a different mailbox.
+
+### Libraries
+
+SQLite is accessed through better-sqlite3, whose build includes FTS5 for future full-text search; Stage 1 searches with `LIKE`. MailParser is not installed yet because nothing parses message bodies. The tests use [ImapKit](https://github.com/postalsys/imapkit), an in-memory IMAP server from ImapFlow's maintainers.
+
+## Security
+
+- The renderer is sandboxed with context isolation on and Node integration off. A strict content security policy blocks all remote content, and the window cannot navigate or open links.
+- Every IPC input is validated, and only the app's own window may call it.
+- Passwords are encrypted with Electron's `safeStorage` (DPAPI on Windows) and kept in their own table. They are never sent to the renderer or written to logs. If the system has no secure storage, Mailroom refuses to save a password.
+- A saved password is only sent to the server and username it was saved for.
+- Encryption is always required and certificates are always checked. There is no option to turn this off, so servers with self-signed certificates are not supported.
+- Names and subjects are treated as untrusted: control characters and text-direction tricks are removed, and they are only ever shown as text.
+
+Message details such as senders and subjects are **not** encrypted in the database. Anyone who can read your user folder can read them.
+
+## Local data
+
+On Windows everything is in `%APPDATA%\R3N Mailroom`: the database `r3n-mailroom.sqlite`, `logs/` and the window position. Uninstalling keeps this folder. Logs record errors, not email.
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE)

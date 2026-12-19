@@ -1,0 +1,186 @@
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell, type WebContents } from 'electron'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { IPC_CHANNELS, type IpcEventName, type IpcEvents } from '@shared/ipc/channels'
+import { createAppContext, type AppContext } from './context'
+import { openDatabase, type Db } from './db/connection'
+import { getSchemaVersion, LATEST_SCHEMA_VERSION } from './db/migrate'
+import { createProcessEngine } from './engine/processEngine'
+import type { MailEngine } from './engine/types'
+import { createHandlers } from './ipc/handlers'
+import { dispatch } from './ipc/registry'
+import { createLogger, type Logger } from './log'
+import { osCipher } from './osCipher'
+import { runSmokeTest } from './smoke'
+import { loadWindowState, trackWindowState } from './windowState'
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+const isSmokeTest = process.env.R3N_SMOKE_TEST === '1'
+const rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
+
+let db: Db | null = null
+let mainWindow: BrowserWindow | null = null
+let engine: MailEngine | null = null
+let context: AppContext | null = null
+
+function databasePath(): string {
+  return process.env.R3N_DB_PATH || join(app.getPath('userData'), 'r3n-mailroom.sqlite')
+}
+
+/** Logs and window state live beside the database (the data folder by default). */
+const dataDir = () => dirname(databasePath())
+const logDir = () => join(dataDir(), 'logs')
+
+const logger: Logger = createLogger(logDir(), { echo: isSmokeTest || !app.isPackaged })
+process.on('uncaughtException', (err) => logger.error('Uncaught exception in main process', err))
+process.on('unhandledRejection', (reason) => logger.error('Unhandled promise rejection in main process', reason))
+
+/** Only accept IPC from our own renderer, never from navigated or embedded content. */
+function isTrustedSender(sender: WebContents, frameUrl: string | undefined): boolean {
+  if (!mainWindow || mainWindow.isDestroyed() || sender.id !== mainWindow.webContents.id || !frameUrl) return false
+  if (rendererUrl) return frameUrl.startsWith(rendererUrl)
+  return frameUrl.startsWith('file://')
+}
+
+function notifyRenderer<E extends IpcEventName>(event: E, payload: IpcEvents[E]): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload)
+}
+
+async function openFolder(path: string): Promise<void> {
+  const problem = await shell.openPath(path)
+  if (problem) logger.warn(`Could not open folder: ${problem}`)
+}
+
+function registerIpc(database: Db): void {
+  engine = createProcessEngine(join(here, 'mailEngine.js'), logger)
+  context = createAppContext(database, {
+    engine,
+    cipher: osCipher,
+    logger,
+    onSyncProgress: (status) => notifyRenderer('sync:progress', status)
+  })
+  const handlers = createHandlers(context, {
+    getAppInfo: () => ({
+      appName: 'R3N Mailroom',
+      version: app.getVersion(),
+      electronVersion: process.versions.electron,
+      platform: process.platform,
+      databasePath: databasePath(),
+      schemaVersion: getSchemaVersion(database),
+      latestSchemaVersion: LATEST_SCHEMA_VERSION
+    }),
+    openDataFolder: () => openFolder(dataDir()),
+    openLogFolder: () => openFolder(logDir()),
+    logRendererError: (report) => logger.error(`Renderer: ${report.source}: ${report.message}`, report.stack ?? undefined)
+  })
+
+  for (const channel of IPC_CHANNELS) {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      if (!isTrustedSender(event.sender, event.senderFrame?.url)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: 'Untrusted sender' } }
+      }
+      return dispatch(handlers, channel, input, logger)
+    })
+  }
+}
+
+function createWindow(): BrowserWindow {
+  const stateFile = join(dataDir(), 'window-state.json')
+  const { state, centre } = isSmokeTest ? loadWindowState('') : loadWindowState(stateFile)
+  const win = new BrowserWindow({
+    ...(centre ? { width: state.bounds.width, height: state.bounds.height, center: true } : state.bounds),
+    // In development the exe has Electron's icon, so set ours; packaged builds use the exe icon.
+    ...(app.isPackaged ? {} : { icon: join(here, '../../resources/icon.png') }),
+    minWidth: 1000,
+    minHeight: 640,
+    show: false,
+    title: 'R3N Mailroom',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0a0a' : '#ffffff',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false
+    }
+  })
+
+  win.once('ready-to-show', () => {
+    if (isSmokeTest) return
+    if (state.maximized) win.maximize()
+    win.show()
+  })
+  if (!isSmokeTest) trackWindowState(win, stateFile)
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    logger.error(`Renderer process gone: ${details.reason} (exit code ${details.exitCode})`)
+    if (!isSmokeTest && details.reason !== 'clean-exit' && !win.isDestroyed()) win.reload()
+  })
+  win.on('unresponsive', () => logger.warn('Window became unresponsive'))
+
+  // The app shows untrusted mail and never needs to open or navigate to anything.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => {
+    if (rendererUrl && url.startsWith(rendererUrl)) return
+    event.preventDefault()
+  })
+
+  if (rendererUrl) void win.loadURL(rendererUrl)
+  else void win.loadFile(join(here, '../renderer/index.html'))
+
+  return win
+}
+
+if (!isSmokeTest && !app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  void app.whenReady().then(() => {
+    try {
+      db = openDatabase(databasePath())
+    } catch (err) {
+      logger.error('Failed to open database', err)
+      if (!isSmokeTest) dialog.showErrorBox('R3N Mailroom could not open its database', err instanceof Error ? err.message : String(err))
+      app.exit(1)
+      return
+    }
+    logger.info(`Starting R3N Mailroom ${app.getVersion()} (Electron ${process.versions.electron}, ${process.platform}), schema ${getSchemaVersion(db)}`)
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    registerIpc(db)
+    mainWindow = createWindow()
+    if (isSmokeTest) runSmokeTest(mainWindow)
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  // Let a running synchronisation finish its current write before the database closes.
+  let stopped = false
+  app.on('before-quit', (event) => {
+    if (stopped || !context) return
+    event.preventDefault()
+    const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000))
+    void Promise.race([context.services.sync.stopAll(), giveUp]).finally(() => {
+      stopped = true
+      app.quit()
+    })
+  })
+  app.on('will-quit', () => {
+    engine?.close()
+    db?.close()
+    db = null
+  })
+}

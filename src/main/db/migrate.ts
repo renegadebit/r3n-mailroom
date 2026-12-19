@@ -1,0 +1,67 @@
+import type { Database } from 'better-sqlite3'
+import { migration001 } from './migrations/001_initial_schema'
+
+export interface Migration {
+  version: number
+  name: string
+  /** SQL script or a function run inside the migration's transaction. */
+  up: string | ((db: Database) => void)
+}
+
+/** Ordered list of all migrations. Append only: never edit a released migration. */
+export const MIGRATIONS: readonly Migration[] = [migration001]
+
+export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0
+
+export class SchemaTooNewError extends Error {
+  constructor(found: number) {
+    super(
+      `This database uses schema version ${found}, but this version of R3N Mailroom only understands up to ${LATEST_SCHEMA_VERSION}. ` +
+        'Please update the application.'
+    )
+    this.name = 'SchemaTooNewError'
+  }
+}
+
+export function getSchemaVersion(db: Database): number {
+  const exists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).get()
+  if (!exists) return 0
+  const row = db.prepare(`SELECT MAX(version) AS v FROM schema_migrations`).get() as { v: number | null }
+  return row.v ?? 0
+}
+
+/**
+ * Apply pending migrations. Each migration runs in its own transaction together
+ * with its schema_migrations bookkeeping row, so a failure leaves the database
+ * at the previous consistent version.
+ */
+export function runMigrations(db: Database, migrations: readonly Migration[] = MIGRATIONS): { from: number; to: number } {
+  db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  )`)
+
+  const from = getSchemaVersion(db)
+  const latest = migrations[migrations.length - 1]?.version ?? 0
+  if (from > latest) throw new SchemaTooNewError(from)
+
+  for (let i = 1; i < migrations.length; i++) {
+    if (migrations[i]!.version <= migrations[i - 1]!.version) throw new Error('Migrations must be in strictly increasing order')
+  }
+
+  const record = db.prepare(`INSERT INTO schema_migrations (version, name) VALUES (?, ?)`)
+  for (const m of migrations) {
+    if (m.version <= from) continue
+    db.transaction(() => {
+      if (typeof m.up === 'string') db.exec(m.up)
+      else m.up(db)
+      record.run(m.version, m.name)
+    })()
+  }
+
+  const fkProblems = db.pragma('foreign_key_check') as unknown[]
+  if (fkProblems.length > 0) throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkProblems.slice(0, 5))}`)
+
+  return { from, to: getSchemaVersion(db) }
+}
