@@ -27,6 +27,12 @@ async function load() {
   }
 }
 watch(() => sync.revision, load, { immediate: true })
+
+function syncState(a: DashboardSummary['accounts'][number]): string {
+  if (sync.active.some((j) => j.accountId === a.id)) return 'In progress'
+  if (a.lastSyncedAt) return formatDateTime(a.lastSyncedAt)
+  return a.messageCount ? 'Not finished' : 'Never'
+}
 </script>
 
 <template>
@@ -53,7 +59,7 @@ watch(() => sync.revision, load, { immediate: true })
                 <td class="num">{{ formatCount(a.messageCount) }}</td>
                 <td class="num">{{ formatCount(a.unreadCount) }}</td>
                 <td class="num">{{ formatSize(a.totalSize) }}</td>
-                <td class="tabular-nums">{{ a.lastSyncedAt ? formatDateTime(a.lastSyncedAt) : 'Never' }}</td>
+                <td class="tabular-nums">{{ syncState(a) }}</td>
               </tr>
             </tbody>
             <tfoot v-if="summary.accounts.length > 1">
@@ -81,7 +87,10 @@ watch(() => sync.revision, load, { immediate: true })
               <thead><tr><th>Sender</th><th class="w-24 text-right">Messages</th><th class="w-24 text-right">Size</th></tr></thead>
               <tbody>
                 <tr v-for="s in list.rows" :key="s.senderKey">
-                  <td class="truncate" :title="s.senderKey">{{ s.name || s.senderKey || '(no sender)' }}</td>
+                  <td class="truncate" :title="s.senderKey">
+                    {{ s.name || s.senderKey || '(no sender)' }}
+                    <span v-if="s.name" class="ml-1 text-xs text-base-content/60">{{ s.senderKey }}</span>
+                  </td>
                   <td class="num">{{ formatCount(s.messageCount) }}</td>
                   <td class="num">{{ formatSize(s.totalSize) }}</td>
                 </tr>

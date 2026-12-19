@@ -6,7 +6,8 @@ export function createDashboardRepository(db: Db) {
   const accounts = db.prepare<[], DashboardSummary['accounts'][number]>(
     `SELECT a.id, a.name, a.email,
             COALESCE(m.n, 0) AS messageCount, COALESCE(m.unread, 0) AS unreadCount, COALESCE(m.size, 0) AS totalSize,
-            (SELECT COUNT(*) FROM folders f WHERE f.account_id = a.id AND f.last_synced_at IS NOT NULL) AS syncedFolders,
+            (SELECT COUNT(*) FROM folders f WHERE f.account_id = a.id
+               AND (f.last_synced_at IS NOT NULL OR EXISTS (SELECT 1 FROM messages s WHERE s.folder_id = f.id))) AS syncedFolders,
             (SELECT MAX(f.last_synced_at) FROM folders f WHERE f.account_id = a.id) AS lastSyncedAt
      FROM accounts a
      LEFT JOIN (SELECT account_id, COUNT(*) AS n, SUM(is_read = 0) AS unread, SUM(size) AS size FROM messages GROUP BY account_id) m

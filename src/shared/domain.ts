@@ -142,7 +142,9 @@ export interface DashboardSummary {
     messageCount: number
     unreadCount: number
     totalSize: number
+    /** Folders with stored messages, even if the first synchronisation has not finished. */
     syncedFolders: number
+    /** Last complete synchronisation of any folder. */
     lastSyncedAt: string | null
   }[]
 }
