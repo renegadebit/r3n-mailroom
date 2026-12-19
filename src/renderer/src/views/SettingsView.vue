@@ -17,15 +17,13 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
 
 <template>
   <div class="page">
-    <div class="page-body max-w-3xl space-y-6 p-4 text-sm">
-      <section>
+    <div class="min-h-0 max-w-3xl flex-1 space-y-1.5 overflow-auto text-sm">
+      <section class="panel block p-4">
         <h2 class="mb-2 font-semibold">Appearance</h2>
-        <div class="join">
+        <div class="segmented">
           <button
             v-for="t in themes"
             :key="t.value"
-            class="btn btn-sm join-item"
-            :class="{ 'btn-active btn-primary': app.theme === t.value }"
             :aria-pressed="app.theme === t.value"
             @click="app.setTheme(t.value)"
           >
@@ -34,7 +32,7 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
         </div>
       </section>
 
-      <section>
+      <section class="panel block p-4">
         <h2 class="mb-2 font-semibold">Data</h2>
         <p class="mb-2 text-base-content/70">
           Accounts and message details are stored in one SQLite database on this computer. Passwords are encrypted by your operating system, so a copy of the database cannot be used to sign in elsewhere.
@@ -51,7 +49,7 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
         </div>
       </section>
 
-      <section>
+      <section class="panel block p-4">
         <h2 class="mb-2 font-semibold">Keyboard shortcuts</h2>
         <table class="table table-xs w-auto">
           <tbody>
@@ -64,7 +62,7 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
         </table>
       </section>
 
-      <section v-if="app.info" class="text-xs text-base-content/60">
+      <section v-if="app.info" class="px-4 py-2 text-xs text-base-content/60">
         {{ app.info.appName }} {{ app.info.version }} · Electron {{ app.info.electronVersion }} · {{ app.info.platform }} · Free software under GPL-3.0-or-later
       </section>
     </div>

@@ -4,6 +4,7 @@ import { isSyncActive, type Account } from '@shared/domain'
 import { call } from '../api'
 import AccountDialog from '../components/AccountDialog.vue'
 import AppIcon from '../components/AppIcon.vue'
+import Monogram from '../components/Monogram.vue'
 import { useAccountsStore } from '../stores/accounts'
 import { useNotifications } from '../stores/notifications'
 import { describeSync, useSyncStore } from '../stores/sync'
@@ -64,46 +65,46 @@ async function remove() {
 
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <button class="btn btn-primary btn-sm" data-testid="add-account" @click="editor?.open()"><AppIcon name="plus" /> Add account</button>
-      <template v-if="selected">
-        <button class="btn btn-sm" :disabled="syncing" :title="syncing ? 'Wait for synchronisation to finish' : undefined" @click="editor?.open(selected)">
-          <AppIcon name="edit" /> Edit
-        </button>
-        <button class="btn btn-sm" :disabled="refreshing !== null" title="Ask the server for its folders and message counts" @click="refresh(selected.id)">
-          <span v-if="refreshing === selected.id" class="loading loading-spinner loading-xs" /><AppIcon v-else name="sync" /> Refresh folders
-        </button>
-        <button class="btn btn-ghost btn-sm text-error" @click="removeDialog?.showModal()"><AppIcon name="trash" /> Remove</button>
-      </template>
-      <div class="flex-1" />
-      <span class="hidden text-sm text-base-content/60 lg:inline">Mailroom only reads from your mail server. It changes nothing there.</span>
-    </div>
-
-    <div v-if="!accounts.accounts.length" class="p-4 text-sm">
+    <section v-if="!accounts.accounts.length" class="panel p-4 text-sm">
       <p class="font-semibold">No accounts yet</p>
       <p class="mt-1 max-w-xl text-base-content/70">Add an IMAP account to list its folders, then choose which folders to synchronise. You need the server name, port, username and password from your email provider.</p>
-    </div>
+      <p class="mt-1 text-base-content/70">Mailroom only reads from your mail server. It changes nothing there.</p>
+      <button class="btn btn-primary btn-sm mt-3 self-start" data-testid="add-account" @click="editor?.open()"><AppIcon name="plus" /> Add account</button>
+    </section>
 
-    <div v-else class="flex min-h-0 flex-1">
-      <ul class="w-64 shrink-0 overflow-y-auto border-r border-base-300">
-        <li v-for="a in accounts.accounts" :key="a.id">
-          <button
-            class="w-full cursor-pointer border-l-2 px-3 py-1.5 text-left text-sm hover:bg-base-200"
-            :class="a.id === selectedId ? 'border-primary bg-base-200' : 'border-transparent'"
-            :aria-current="a.id === selectedId"
-            @click="selectedId = a.id"
-          >
-            <span class="block truncate font-medium">{{ a.name }}</span>
-            <span class="block truncate text-xs text-base-content/60">{{ a.email }}</span>
+    <div v-else class="flex min-h-0 flex-1 gap-1.5">
+      <section class="panel w-64 shrink-0" aria-label="Accounts">
+        <div class="p-2"><button class="btn btn-primary btn-sm w-full" data-testid="add-account" @click="editor?.open()"><AppIcon name="plus" /> Add account</button></div>
+        <ul class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
+          <li v-for="a in accounts.accounts" :key="a.id">
+            <button class="list-item" :aria-current="a.id === selectedId" @click="selectedId = a.id">
+              <span class="flex items-center gap-2.5">
+                <Monogram :name="a.name" />
+                <span class="min-w-0">
+                  <span class="block truncate font-medium">{{ a.name }}</span>
+                  <span class="block truncate text-xs text-base-content/60">{{ a.email }}</span>
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <p class="p-3 text-xs text-base-content/60">Mailroom only reads from your mail server. It changes nothing there.</p>
+      </section>
+
+      <section v-if="selected" class="panel flex-1" aria-label="Folders">
+        <div class="page-toolbar">
+          <div class="min-w-0 pl-1">
+            <h2 class="truncate text-sm font-semibold">{{ selected.name }}</h2>
+            <p class="truncate text-xs text-base-content/60">{{ selected.username }} · {{ selected.host }}:{{ selected.port }} · {{ selected.security === 'tls' ? 'TLS' : 'STARTTLS' }}</p>
+          </div>
+          <div class="flex-1" />
+          <button class="btn btn-sm" :disabled="syncing" :title="syncing ? 'Wait for synchronisation to finish' : undefined" @click="editor?.open(selected)">
+            <AppIcon name="edit" /> Edit
           </button>
-        </li>
-      </ul>
-
-      <div v-if="selected" class="flex min-w-0 flex-1 flex-col">
-        <div class="flex flex-wrap gap-x-5 gap-y-1 border-b border-base-300 px-4 py-1.5 text-sm text-base-content/70">
-          <span>Server <span class="text-base-content">{{ selected.host }}:{{ selected.port }}</span></span>
-          <span>Security <span class="text-base-content">{{ selected.security === 'tls' ? 'TLS' : 'STARTTLS' }}</span></span>
-          <span>Username <span class="text-base-content">{{ selected.username }}</span></span>
+          <button class="btn btn-sm" :disabled="refreshing !== null" title="Ask the server for its folders and message counts" @click="refresh(selected.id)">
+            <span v-if="refreshing === selected.id" class="loading loading-spinner loading-xs" /><AppIcon v-else name="sync" /> Refresh folders
+          </button>
+          <button class="btn btn-ghost btn-sm text-error" @click="removeDialog?.showModal()"><AppIcon name="trash" /> Remove</button>
         </div>
         <div class="page-body">
           <table class="data-table table table-sm table-pin-rows">
@@ -124,7 +125,7 @@ async function remove() {
                   {{ refreshing === selected.id ? 'Reading folders from the server…' : 'No folders yet. Choose Refresh folders to read them from the server.' }}
                 </td>
               </tr>
-              <tr v-for="f in folders" :key="f.id" class="hover:bg-base-200" :class="{ 'text-base-content/60': !f.selectable || !f.onServer }">
+              <tr v-for="f in folders" :key="f.id" class="hoverable" :class="{ 'text-base-content/60': !f.selectable || !f.onServer }">
                 <td :title="f.path">
                   <span :style="{ paddingLeft: `${f.depth * 1.1}rem` }">{{ f.name }}</span>
                   <span v-if="f.specialUse" class="ml-2 text-xs text-base-content/50">{{ f.specialUse.replace('\\', '') }}</span>
@@ -145,7 +146,7 @@ async function remove() {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
 
     <AccountDialog ref="editor" @saved="onSaved" />

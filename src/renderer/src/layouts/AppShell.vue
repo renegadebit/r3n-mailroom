@@ -35,13 +35,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="flex h-screen w-screen overflow-hidden" data-testid="app-shell">
-    <aside class="sidebar flex shrink-0 flex-col border-r transition-[width] duration-150" :class="app.sidebarCollapsed ? 'w-14' : 'w-56'">
-      <div class="flex h-12 items-center gap-2 border-b border-white/10 px-2">
+  <div class="flex h-screen w-screen gap-1.5 overflow-hidden p-1.5" data-testid="app-shell">
+    <aside class="panel sidebar shrink-0" :class="app.sidebarCollapsed ? 'w-13' : 'w-52'">
+      <div class="flex h-12 shrink-0 items-center gap-1.5 px-2">
         <button class="btn btn-ghost btn-sm btn-square" title="Toggle sidebar (Ctrl+B)" @click="app.toggleSidebar()">
           <AppIcon name="menu" />
         </button>
-        <span v-if="!app.sidebarCollapsed" class="truncate font-bold tracking-tight">R3N <span class="text-primary">Mailroom</span></span>
+        <span v-if="!app.sidebarCollapsed" class="truncate font-bold tracking-tight">R3N <span class="text-brand">Mailroom</span></span>
       </div>
       <nav class="flex-1 overflow-y-auto py-1">
         <ul class="menu w-full gap-0.5 px-1.5">
@@ -62,8 +62,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <header class="flex h-12 shrink-0 items-center gap-3 border-b border-base-300 bg-base-100 px-4">
-        <h1 class="truncate text-base font-semibold">{{ $route.meta.title }}</h1>
+      <header class="flex h-10 shrink-0 items-center gap-3 pr-1 pl-3">
+        <h1 class="truncate text-[15px] font-semibold">{{ $route.meta.title }}</h1>
         <div class="flex-1" />
         <div v-if="sync.running" class="flex min-w-0 items-center gap-2 text-sm text-base-content/70" role="status">
           <span class="truncate" :title="`${sync.running.accountName} · ${sync.running.folderPath}`">{{ sync.running.folderPath }}</span>

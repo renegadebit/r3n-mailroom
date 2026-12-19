@@ -4,6 +4,7 @@ import type { CleanupDecision, CleanupGroup, CleanupPage, CleanupTotal, Decision
 import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import MessageTable from '../components/MessageTable.vue'
+import Monogram from '../components/Monogram.vue'
 import { useDebounced } from '../composables/useDebounced'
 import { useAccountsStore } from '../stores/accounts'
 import { useNotifications } from '../stores/notifications'
@@ -156,99 +157,99 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page">
-    <div class="page-toolbar flex-wrap">
-      <div class="join" role="group" aria-label="Which senders to show">
+    <div class="panel page-toolbar flex-row flex-wrap py-2">
+      <div class="segmented" role="group" aria-label="Which senders to show">
         <button
           v-for="t in TABS"
           :key="t.value"
-          class="btn btn-sm join-item"
-          :class="{ 'btn-primary': options.show === t.value }"
           :aria-pressed="options.show === t.value"
           :title="`${plural(totalFor(t.value)?.messageCount ?? 0, 'message')}, ${formatSize(totalFor(t.value)?.totalSize ?? 0)}`"
           @click="options.show = t.value"
         >
-          {{ t.label }} <span class="font-normal tabular-nums opacity-75">{{ formatCount(totalFor(t.value)?.senderCount ?? 0) }}</span>
+          {{ t.label }} <span class="ml-0.5 font-normal tabular-nums opacity-75">{{ formatCount(totalFor(t.value)?.senderCount ?? 0) }}</span>
         </button>
       </div>
       <button class="btn btn-ghost btn-sm" :disabled="!undoStack.length" :title="undoStack.at(-1)?.label" @click="undo">Undo <kbd class="kbd kbd-xs">Ctrl Z</kbd></button>
       <div class="flex-1" />
-      <span class="text-sm text-base-content/60">Decisions are only noted on this computer. No email is moved.</span>
-    </div>
-    <div class="page-toolbar flex-wrap">
-      <input ref="searchBox" v-model="search" type="search" class="input input-sm w-56" maxlength="200" placeholder="Search senders (/)" aria-label="Search senders" @keydown.esc="searchBox?.blur()" />
-      <select v-model="options.preset" class="select select-sm w-44" aria-label="Filter">
-        <option value="all">All senders</option>
-        <option value="few">Fewer than 5 messages</option>
-        <option value="unread">Nothing ever read</option>
-      </select>
-      <select v-model="options.groupBy" class="select select-sm w-40" aria-label="Group by" title="Senders at providers such as Gmail are always kept separate">
-        <option value="sender">By address</option>
-        <option value="domain">By company domain</option>
-      </select>
-      <select v-model="options.sort" class="select select-sm w-40" aria-label="Order">
-        <option value="count">Most messages first</option>
-        <option value="size">Largest first</option>
-        <option value="recent">Most recent first</option>
-      </select>
-      <button v-if="narrowed && options.show === 'undecided' && page?.matching.senderCount" class="btn btn-sm" @click="bulkDialog?.showModal()">Decide for all {{ formatCount(page.matching.senderCount) }}…</button>
-      <div class="flex-1" />
-      <span v-if="page" class="text-sm text-base-content/70 tabular-nums">{{ plural(page.matching.messageCount, 'message') }}, {{ formatSize(page.matching.totalSize) }}</span>
+      <span class="pr-1 text-xs text-base-content/60">Decisions are only noted on this computer. No email is moved.</span>
     </div>
 
-    <div v-if="page && !page.rows.length" class="p-8 text-center text-sm text-base-content/70">
-      <template v-if="!accounts.synced.length">Senders to review appear here once a folder has been synchronised. <RouterLink to="/accounts" class="link">Go to Accounts</RouterLink></template>
-      <template v-else-if="narrowed">No senders match.</template>
-      <template v-else-if="options.show === 'undecided'">Every sender has been reviewed.</template>
-      <template v-else>No senders here yet.</template>
-    </div>
-
-    <div v-else-if="page" class="flex min-h-0 flex-1">
-      <ul ref="listEl" class="w-96 shrink-0 overflow-y-auto border-r border-base-300">
-        <li v-for="(g, i) in page.rows" :key="g.key" :data-active="i === index">
-          <button
-            tabindex="-1"
-            class="w-full cursor-pointer border-b border-l-4 border-base-300/60 px-3 py-1.5 text-left"
-            :class="i === index ? 'border-l-primary bg-primary/15' : 'border-l-transparent hover:bg-base-200'"
-            :aria-current="i === index"
-            @click="index = i"
-          >
-            <span class="flex items-center gap-2 text-sm">
-              <span class="truncate font-medium">{{ options.groupBy === 'domain' && g.senderCount > 1 ? g.key : g.name || g.key || '(no sender)' }}</span>
-              <span class="flex-1" />
-              <span v-if="g.flaggedCount" class="flex items-center gap-0.5 text-xs text-primary" :title="`${plural(g.flaggedCount, 'flagged message')}`"><AppIcon name="flag" :size="12" />{{ formatCount(g.flaggedCount) }}</span>
-              <span class="tabular-nums">{{ formatCount(g.messageCount) }}</span>
-            </span>
-            <span class="flex gap-3 text-xs text-base-content/60">
-              <span class="truncate">{{ g.senderCount > 1 ? `${formatCount(g.senderCount)} addresses` : g.key }}</span>
-              <span class="flex-1" />
-              <span class="whitespace-nowrap tabular-nums">{{ formatSize(g.totalSize) }}</span>
-            </span>
-          </button>
-        </li>
-        <li v-if="page.total > page.rows.length" class="px-3 py-2 text-xs text-base-content/60">{{ formatCount(page.total - page.rows.length) }} more appear as you work through these.</li>
-      </ul>
-
-      <section v-if="current" class="flex min-w-0 flex-1 flex-col" aria-label="Current sender">
-        <div class="border-b border-base-300 px-4 py-2">
-          <div class="flex items-baseline gap-3">
-            <h2 class="truncate font-semibold">{{ current.name || current.key || '(no sender)' }}</h2>
-            <span v-if="current.name" class="truncate text-sm text-base-content/60">{{ current.key }}</span>
-          </div>
-          <p class="mt-0.5 text-sm text-base-content/70 tabular-nums">
-            {{ plural(current.messageCount, 'message') }} · {{ formatSize(current.totalSize) }} ·
-            {{ current.unreadCount === current.messageCount ? 'none read' : `${formatCount(current.messageCount - current.unreadCount)} read` }}
-            <template v-if="current.flaggedCount"> · <span class="text-primary">{{ formatCount(current.flaggedCount) }} flagged</span></template>
-            · {{ formatDate(current.firstReceivedAt) }} to {{ formatDate(current.lastReceivedAt) }}
-          </p>
-          <div class="mt-2 flex flex-wrap gap-2">
-            <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :data-decision="d.value" :disabled="d.value === options.show" :title="d.hint" @click="decide(d.value)">
-              {{ d.label }} <kbd class="kbd kbd-xs">{{ d.key }}</kbd>
-            </button>
-            <button v-if="options.show !== 'undecided'" class="btn btn-ghost btn-sm" @click="decide(null)">Return to review <kbd class="kbd kbd-xs">R</kbd></button>
-            <button v-else class="btn btn-ghost btn-sm" :disabled="index >= page.rows.length - 1" @click="move(1)">Skip <kbd class="kbd kbd-xs">↓</kbd></button>
-          </div>
+    <div class="flex min-h-0 flex-1 gap-1.5">
+      <section class="panel w-80 shrink-0 xl:w-96" aria-label="Senders">
+        <div class="grid grid-cols-2 gap-1.5 p-2">
+          <input ref="searchBox" v-model="search" type="search" class="input input-sm col-span-2 w-full" maxlength="200" placeholder="Search senders (/)" aria-label="Search senders" @keydown.esc="searchBox?.blur()" />
+          <select v-model="options.preset" class="select select-sm w-full" aria-label="Filter">
+            <option value="all">All senders</option>
+            <option value="few">Fewer than 5 messages</option>
+            <option value="unread">Nothing ever read</option>
+          </select>
+          <select v-model="options.groupBy" class="select select-sm w-full" aria-label="Group by" title="Senders at providers such as Gmail are always kept separate">
+            <option value="sender">By address</option>
+            <option value="domain">By company domain</option>
+          </select>
+          <select v-model="options.sort" class="select select-sm w-full" aria-label="Order">
+            <option value="count">Most messages first</option>
+            <option value="size">Largest first</option>
+            <option value="recent">Most recent first</option>
+          </select>
+          <button v-if="narrowed && options.show === 'undecided' && page?.matching.senderCount" class="btn btn-sm" @click="bulkDialog?.showModal()">Decide for all {{ formatCount(page.matching.senderCount) }}…</button>
+          <span v-else-if="page" class="self-center pr-1 text-right text-xs text-base-content/60 tabular-nums">{{ plural(page.matching.messageCount, 'message') }}, {{ formatSize(page.matching.totalSize) }}</span>
         </div>
-        <MessageTable class="min-h-0 flex-1" :filters="messageFilters" :hide-sender="current.senderCount === 1" />
+
+        <p v-if="page && !page.rows.length" class="p-6 text-center text-sm text-base-content/70">
+          <template v-if="!accounts.synced.length">Senders to review appear here once a folder has been synchronised. <RouterLink to="/accounts" class="link">Go to Accounts</RouterLink></template>
+          <template v-else-if="narrowed">No senders match.</template>
+          <template v-else-if="options.show === 'undecided'">Every sender has been reviewed.</template>
+          <template v-else>No senders here yet.</template>
+        </p>
+        <ul v-else-if="page" ref="listEl" class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+          <li v-for="(g, i) in page.rows" :key="g.key" :data-active="i === index">
+            <button tabindex="-1" class="list-item" :aria-current="i === index" @click="index = i">
+              <span class="flex items-center gap-2.5">
+                <Monogram :name="g.name || g.key" />
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-2">
+                    <span class="flex-1 truncate font-medium">{{ options.groupBy === 'domain' && g.senderCount > 1 ? g.key : g.name || g.key || '(no sender)' }}</span>
+                    <span v-if="g.flaggedCount" class="text-brand flex items-center gap-0.5 text-xs" :title="`${plural(g.flaggedCount, 'flagged message')}`"><AppIcon name="flag" :size="12" />{{ formatCount(g.flaggedCount) }}</span>
+                    <span class="tabular-nums">{{ formatCount(g.messageCount) }}</span>
+                  </span>
+                  <span class="flex gap-3 text-xs text-base-content/60">
+                    <span class="flex-1 truncate">{{ g.senderCount > 1 ? `${formatCount(g.senderCount)} addresses` : g.key }}</span>
+                    <span class="whitespace-nowrap tabular-nums">{{ formatSize(g.totalSize) }}</span>
+                  </span>
+                </span>
+              </span>
+            </button>
+          </li>
+          <li v-if="page.total > page.rows.length" class="px-3 py-2 text-xs text-base-content/60">{{ formatCount(page.total - page.rows.length) }} more appear as you work through these.</li>
+        </ul>
+      </section>
+
+      <section class="panel flex-1" aria-label="Current sender">
+        <template v-if="page && current">
+          <div class="px-4 pt-3 pb-2">
+            <div class="flex items-center gap-3">
+              <Monogram :name="current.name || current.key" large />
+              <div class="min-w-0">
+                <h2 class="truncate text-base font-semibold">{{ current.name || current.key || '(no sender)' }} <span v-if="current.name" class="ml-1 text-sm font-normal text-base-content/60">{{ current.key }}</span></h2>
+                <p class="text-[13px] text-base-content/70 tabular-nums">
+                  {{ plural(current.messageCount, 'message') }} · {{ formatSize(current.totalSize) }} ·
+                  {{ current.unreadCount === current.messageCount ? 'none read' : `${formatCount(current.messageCount - current.unreadCount)} read` }}
+                  <template v-if="current.flaggedCount"> · <span class="text-brand">{{ formatCount(current.flaggedCount) }} flagged</span></template>
+                  · {{ formatDate(current.firstReceivedAt) }} to {{ formatDate(current.lastReceivedAt) }}
+                </p>
+              </div>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-1.5">
+              <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :data-decision="d.value" :disabled="d.value === options.show" :title="d.hint" @click="decide(d.value)">
+                {{ d.label }} <kbd class="kbd kbd-xs">{{ d.key }}</kbd>
+              </button>
+              <button v-if="options.show !== 'undecided'" class="btn btn-ghost btn-sm" @click="decide(null)">Return to review <kbd class="kbd kbd-xs">R</kbd></button>
+              <button v-else class="btn btn-ghost btn-sm" :disabled="index >= page.rows.length - 1" @click="move(1)">Skip <kbd class="kbd kbd-xs">↓</kbd></button>
+            </div>
+          </div>
+          <MessageTable class="min-h-0 flex-1" :filters="messageFilters" :hide-sender="current.senderCount === 1" />
+        </template>
       </section>
     </div>
 

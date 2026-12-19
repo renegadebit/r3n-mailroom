@@ -95,7 +95,7 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: 'R3N Mailroom',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0a0a' : '#ffffff',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#060505' : '#e7e6e6',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),

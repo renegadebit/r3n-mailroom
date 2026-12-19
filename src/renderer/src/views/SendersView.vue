@@ -6,6 +6,7 @@ import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import FolderFilter, { type Scope } from '../components/FolderFilter.vue'
 import MessageTable from '../components/MessageTable.vue'
+import Monogram from '../components/Monogram.vue'
 import SortHeader from '../components/SortHeader.vue'
 import TablePager from '../components/TablePager.vue'
 import { useDebounced } from '../composables/useDebounced'
@@ -38,12 +39,12 @@ const select = (s: SenderRow) => (selected.value = { senderKey: s.senderKey, lab
 
 <template>
   <div class="page">
+    <section class="panel flex-1" aria-label="Senders">
     <div class="page-toolbar">
       <input v-model="search" type="search" class="input input-sm w-72" maxlength="200" placeholder="Search name or address" aria-label="Search name or address" />
       <FolderFilter v-model="scope" />
     </div>
 
-    <div class="flex min-h-0 flex-1 flex-col">
       <div ref="scroller" class="page-body" :aria-busy="query.loading.value">
         <table class="data-table table table-sm table-pin-rows">
           <thead>
@@ -69,13 +70,12 @@ const select = (s: SenderRow) => (selected.value = { senderKey: s.senderKey, lab
               :key="s.senderKey"
               data-sender
               tabindex="0"
-              class="cursor-pointer hover:bg-base-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-              :class="{ 'bg-primary/10': selected?.senderKey === s.senderKey }"
+              class="hoverable cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               :aria-selected="selected?.senderKey === s.senderKey"
               @click="select(s)"
               @keydown.enter="select(s)"
             >
-              <td class="max-w-64 truncate" :title="s.name">{{ s.name }}</td>
+              <td class="max-w-64" :title="s.name"><div class="flex items-center gap-2"><Monogram :name="s.name || s.senderKey" /><span class="truncate">{{ s.name }}</span></div></td>
               <td class="max-w-80 truncate" :title="s.senderKey">{{ s.senderKey || '(no sender)' }}</td>
               <td class="num">{{ formatCount(s.messageCount) }}</td>
               <td class="num" :class="{ 'text-base-content/40': !s.unreadCount }">{{ formatCount(s.unreadCount) }}</td>
@@ -95,10 +95,10 @@ const select = (s: SenderRow) => (selected.value = { senderKey: s.senderKey, lab
         :page-count="query.pageCount.value"
         @go="query.goTo"
       />
-    </div>
+    </section>
 
-    <section v-if="selected" class="flex h-1/2 min-h-0 flex-col border-t-2 border-base-300" aria-label="Messages from this sender">
-      <div class="flex items-center gap-2 px-4 py-1 text-sm">
+    <section v-if="selected" class="panel h-1/2" aria-label="Messages from this sender">
+      <div class="flex items-center gap-2 px-4 pt-2 text-sm">
         <span class="truncate font-semibold">{{ selected.label }}</span>
         <div class="flex-1" />
         <button class="btn btn-ghost btn-xs btn-square" title="Close messages" aria-label="Close messages" @click="selected = null"><AppIcon name="close" :size="14" /></button>

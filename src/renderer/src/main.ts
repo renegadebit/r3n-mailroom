@@ -4,6 +4,7 @@ import App from './App.vue'
 import { IpcCallError, call } from './api'
 import { router } from './router'
 import { useNotifications } from './stores/notifications'
+import '@fontsource-variable/geist'
 import './styles.css'
 
 const app = createApp(App)

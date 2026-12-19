@@ -1,4 +1,9 @@
 @import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Geist Variable', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+}
+
 /* Built-in daisyUI themes are disabled; R3N uses its own black and red themes below. */
 @plugin 'daisyui' {
   themes: false;
@@ -10,8 +15,8 @@
   prefersdark: false;
   color-scheme: light;
   --color-base-100: oklch(100% 0 0);
-  --color-base-200: oklch(96.5% 0.002 17);
-  --color-base-300: oklch(91.5% 0.004 17);
+  --color-base-200: oklch(96% 0.002 17);
+  --color-base-300: oklch(90% 0.003 17);
   --color-base-content: oklch(16% 0.005 17);
   --color-primary: oklch(52% 0.215 27);
   --color-primary-content: oklch(99% 0 0);
@@ -29,9 +34,9 @@
   --color-warning-content: oklch(20% 0.02 70);
   --color-error: oklch(55% 0.22 22);
   --color-error-content: oklch(99% 0 0);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.375rem;
+  --radius-selector: 0.375rem;
+  --radius-field: 0.4375rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -44,9 +49,9 @@
   default: false;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: oklch(15% 0.004 17);
-  --color-base-200: oklch(12% 0.004 17);
-  --color-base-300: oklch(24% 0.008 17);
+  --color-base-100: oklch(19.5% 0.003 17);
+  --color-base-200: oklch(25% 0.004 17);
+  --color-base-300: oklch(32% 0.005 17);
   --color-base-content: oklch(92% 0.004 17);
   --color-primary: oklch(58% 0.225 27);
   --color-primary-content: oklch(99% 0 0);
@@ -54,7 +59,7 @@
   --color-secondary-content: oklch(95% 0 0);
   --color-accent: oklch(48% 0.19 25);
   --color-accent-content: oklch(98% 0 0);
-  --color-neutral: oklch(9% 0.003 17);
+  --color-neutral: oklch(19.5% 0.003 17);
   --color-neutral-content: oklch(90% 0.004 17);
   --color-info: oklch(68% 0.12 240);
   --color-info-content: oklch(15% 0.02 240);
@@ -64,9 +69,9 @@
   --color-warning-content: oklch(18% 0.02 75);
   --color-error: oklch(66% 0.21 22);
   --color-error-content: oklch(12% 0.02 22);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.375rem;
+  --radius-selector: 0.375rem;
+  --radius-field: 0.4375rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -74,13 +79,31 @@
   --noise: 0;
 }
 
+/* Surfaces, from back to front: canvas, panel (base-100), raised (base-200), lines (base-300).
+   Red marks what is selected, unread or the main action, and nothing else. */
+:root {
+  --canvas: light-dark(oklch(92.5% 0.003 17), oklch(12% 0.003 17));
+  --hairline: color-mix(in oklch, var(--color-base-content) 8%, transparent);
+  --selected: light-dark(
+    color-mix(in oklab, var(--color-primary) 9%, var(--color-base-100)),
+    color-mix(in oklab, var(--color-primary) 20%, var(--color-base-100))
+  );
+  /* The brand red is too dark for small text on charcoal. */
+  --brand-text: light-dark(var(--color-primary), oklch(69% 0.19 25));
+}
+
 @layer base {
   html {
     font-size: 15px;
   }
   body {
-    @apply bg-base-100 text-base-content antialiased;
+    @apply text-base-content antialiased;
+    background: var(--canvas);
     overflow: hidden;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--color-base-content) 22%, transparent) transparent;
   }
 }
 
@@ -88,39 +111,111 @@
   .num {
     @apply text-right whitespace-nowrap tabular-nums;
   }
+  .text-brand {
+    color: var(--brand-text);
+  }
+  /* A screen is one or more panels on the canvas. */
   .page {
-    @apply flex h-full min-h-0 flex-col;
+    @apply flex h-full min-h-0 flex-col gap-1.5;
+  }
+  .panel {
+    @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-box bg-base-100;
+    border: 1px solid var(--hairline);
+  }
+  .panel-title {
+    @apply flex items-baseline gap-3 px-4 pt-3 pb-1 text-sm font-semibold;
   }
   .page-toolbar {
-    @apply flex items-center gap-2 border-b border-base-300 px-4 py-2;
+    @apply flex items-center gap-2 px-3 py-2.5;
   }
   .page-body {
-    @apply min-h-0 flex-1 overflow-auto;
+    @apply min-h-0 flex-1 overflow-auto px-1.5;
   }
-  .data-table th {
-    @apply bg-base-200 font-semibold;
+  .monogram {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full bg-base-300 font-semibold text-base-content/80;
+  }
+  /* An entry in a side list. */
+  .list-item {
+    @apply block w-full cursor-pointer rounded-field px-2.5 py-1.5 text-left text-sm;
+  }
+  .list-item:hover {
+    @apply bg-base-200;
+  }
+  .list-item[aria-current='true'] {
+    background: var(--selected);
+  }
+  .segmented {
+    @apply inline-flex rounded-field bg-base-200 p-0.5;
+  }
+  .segmented button {
+    @apply cursor-pointer rounded-selector px-2.5 py-1 text-[13px] font-medium whitespace-nowrap text-base-content/75;
+  }
+  .segmented button:hover {
+    @apply text-base-content;
+  }
+  .segmented button[aria-pressed='true'] {
+    @apply bg-primary text-primary-content;
   }
 }
 
-/* Unlayered so it takes precedence over daisyUI. These lists are long, so rows are tight. */
+/* The rest is unlayered so it takes precedence over daisyUI. */
+
+.btn {
+  font-weight: 500;
+}
+.input,
+.select {
+  background-color: var(--color-base-200);
+}
+.input:not(:focus, :focus-within),
+.select:not(:focus, :focus-within) {
+  border-color: transparent;
+}
+.input:focus-within,
+.select:focus-within {
+  --input-color: var(--color-primary);
+}
+.modal-box {
+  border: 1px solid var(--hairline);
+}
+
+/* These lists are long, so rows are tight and have no rules between them. */
+.data-table tr,
+.data-table th,
+.data-table td {
+  border: 0;
+}
 .data-table.table-sm :where(th, td) {
-  @apply px-3 py-[3px] text-[13px];
+  @apply px-2.5 py-1 text-[13px];
+}
+.data-table.table-sm :where(th) {
+  @apply bg-base-100 py-1.5 text-xs font-medium text-base-content/60;
+}
+.data-table td:first-child {
+  border-radius: var(--radius-field) 0 0 var(--radius-field);
+}
+.data-table td:last-child {
+  border-radius: 0 var(--radius-field) var(--radius-field) 0;
+}
+/* On the cells, because a row's own background ignores the rounded corners. */
+.data-table .hoverable:hover > td {
+  background: var(--color-base-200);
+}
+.data-table [aria-selected='true'] > td {
+  background: var(--selected);
 }
 
-/* Unlayered so it takes precedence over daisyUI's menu styles.
-   Black sidebar with red active item, in both light and dark themes. */
-.sidebar {
-  @apply bg-neutral text-neutral-content;
-  border-color: color-mix(in oklch, var(--color-neutral-content) 12%, transparent);
-}
-/* Ghost buttons use base colours directly rather than inheriting sidebar text. */
-.sidebar .btn-ghost {
-  --color-base-content: var(--color-neutral-content);
-  --color-base-200: var(--color-neutral);
+/* The current section is raised, with a red icon. */
+.sidebar .menu a {
+  @apply rounded-field py-1.5 text-sm;
 }
 .sidebar .menu a:hover {
-  background-color: color-mix(in oklch, var(--color-neutral-content) 10%, transparent);
+  background-color: var(--color-base-200);
 }
 .sidebar .menu a.menu-active {
-  @apply bg-primary text-primary-content;
+  @apply font-medium text-base-content;
+  background-color: var(--color-base-200);
+}
+.sidebar .menu-active svg {
+  color: var(--brand-text);
 }

@@ -6,7 +6,7 @@ defineEmits<{ sort: [] }>()
 
 <template>
   <th :aria-sort="state" :class="{ 'text-right': right }">
-    <button type="button" class="cursor-pointer whitespace-nowrap font-semibold select-none hover:text-primary" @click="$emit('sort')">
+    <button type="button" class="cursor-pointer whitespace-nowrap select-none hover:text-base-content" @click="$emit('sort')">
       <slot /><span class="inline-block w-3 text-center" aria-hidden="true">{{ state === 'none' ? '' : state === 'ascending' ? '↑' : '↓' }}</span>
     </button>
   </th>

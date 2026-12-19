@@ -102,7 +102,7 @@ Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot cr
 
 ### Libraries
 
-SQLite is accessed through better-sqlite3, whose build includes FTS5 for future full-text search; for now, search uses `LIKE`. tldts supplies the public suffix list for grouping senders by company. MailParser is not installed yet because nothing parses message bodies. The tests use [ImapKit](https://github.com/postalsys/imapkit), an in-memory IMAP server from ImapFlow's maintainers.
+SQLite is accessed through better-sqlite3, whose build includes FTS5 for future full-text search; for now, search uses `LIKE`. The interface font is Geist (SIL Open Font License), bundled with the app. tldts supplies the public suffix list for grouping senders by company. MailParser is not installed yet because nothing parses message bodies. The tests use [ImapKit](https://github.com/postalsys/imapkit), an in-memory IMAP server from ImapFlow's maintainers.
 
 ## Security
 

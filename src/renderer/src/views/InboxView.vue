@@ -31,18 +31,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <input ref="searchBox" v-model="search" type="search" class="input input-sm w-72" maxlength="200" placeholder="Search sender or subject (Ctrl+F)" aria-label="Search sender or subject" />
-      <FolderFilter v-model="scope" />
-      <label class="flex cursor-pointer items-center gap-1.5 text-sm"><input v-model="unreadOnly" type="checkbox" class="checkbox checkbox-xs" /> Unread only</label>
-      <div class="flex-1" />
-      <button v-if="scope.folderId" class="btn btn-sm" :disabled="isSyncActive(sync.jobs[scope.folderId])" @click="sync.start(scope.folderId)"><AppIcon name="sync" /> Synchronise folder</button>
-    </div>
-    <MessageTable class="min-h-0 flex-1" :filters="filters">
-      <template #empty>
-        <template v-if="filtered || accounts.synced.length">No messages match.</template>
-        <template v-else>Nothing synchronised yet. <RouterLink to="/accounts" class="link">{{ accounts.accounts.length ? 'Choose a folder to synchronise' : 'Add an account' }}</RouterLink></template>
-      </template>
-    </MessageTable>
+    <section class="panel flex-1">
+      <div class="page-toolbar">
+        <input ref="searchBox" v-model="search" type="search" class="input input-sm w-72" maxlength="200" placeholder="Search sender or subject (Ctrl+F)" aria-label="Search sender or subject" />
+        <FolderFilter v-model="scope" />
+        <label class="flex cursor-pointer items-center gap-1.5 text-sm"><input v-model="unreadOnly" type="checkbox" class="checkbox checkbox-xs" /> Unread only</label>
+        <div class="flex-1" />
+        <button v-if="scope.folderId" class="btn btn-sm" :disabled="isSyncActive(sync.jobs[scope.folderId])" @click="sync.start(scope.folderId)"><AppIcon name="sync" /> Synchronise folder</button>
+      </div>
+      <MessageTable class="min-h-0 flex-1" :filters="filters">
+        <template #empty>
+          <template v-if="filtered || accounts.synced.length">No messages match.</template>
+          <template v-else>Nothing synchronised yet. <RouterLink to="/accounts" class="link">{{ accounts.accounts.length ? 'Choose a folder to synchronise' : 'Add an account' }}</RouterLink></template>
+        </template>
+      </MessageTable>
+    </section>
   </div>
 </template>
