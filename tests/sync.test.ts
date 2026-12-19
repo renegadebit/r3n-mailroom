@@ -1,56 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { isSyncActive } from '../src/shared/domain'
-import { messageQuerySchema, senderQuerySchema } from '../src/shared/schemas'
+import { describe, expect, it } from 'vitest'
 import { createImapEngine } from '../src/main/engine/imapEngine'
-import { connectEngine, serveEngine, type Port } from '../src/main/engine/rpc'
-import type { MailEngine } from '../src/main/engine/types'
-import { generateMessages, rawMessage, startImapServer } from './imapServer.mjs'
-import { accountInput, makeContext, until } from './helpers'
-
-/** The engine behind its message protocol, with structured cloning, as in the app but without a process. */
-function overRpc(engine: MailEngine): MailEngine {
-  const makeEnd = () => {
-    let listener: (m: unknown) => void = () => {}
-    return { deliver: (m: unknown) => queueMicrotask(() => listener(m)), onMessage: (l: (m: unknown) => void) => void (listener = l) }
-  }
-  const app = makeEnd()
-  const host = makeEnd()
-  const port = (mine: typeof app, other: typeof app): Port => ({ send: (m) => other.deliver(structuredClone(m)), onMessage: mine.onMessage })
-  serveEngine(engine, port(host, app))
-  return connectEngine(port(app, host))
-}
-
-const isLogin = (command: string) => command === 'LOGIN' || command.startsWith('AUTHENTICATE')
-
-const cleanups: (() => unknown)[] = []
-afterEach(async () => {
-  for (const fn of cleanups.splice(0).reverse()) await fn()
-})
-
-async function serve(options: Parameters<typeof startImapServer>[0] = {}) {
-  const server = await startImapServer(options)
-  cleanups.push(() => server.stop())
-  return server
-}
-
-async function setup(options: Parameters<typeof startImapServer>[0] = {}) {
-  const server = await serve(options)
-  const engine = overRpc(createImapEngine({ ca: server.ca, flagBatch: 50, messageBatch: 20 }))
-  const ctx = makeContext({ engine })
-  const security = options?.secure === false ? ('starttls' as const) : ('tls' as const)
-  const connection = { host: 'localhost', port: server.port, security, username: server.username, password: server.password }
-  const account = await ctx.services.accounts.save(accountInput(connection))
-  const folders = await ctx.services.accounts.refreshFolders(account.id)
-  const folder = (path: string) => folders.find((f) => f.path === path)!
-  const finished = (id: number) => until(() => ctx.services.sync.status().find((s) => s.folderId === id && !isSyncActive(s)))
-  const sync = (id = folder('INBOX').id) => {
-    ctx.services.sync.start(id)
-    return finished(id)
-  }
-  const messages = (q = {}) => ctx.repos.messages.query(messageQuerySchema.parse({ limit: 500, ...q }))
-  const senders = (q = {}) => ctx.repos.messages.senders(senderQuerySchema.parse(q))
-  return { ...ctx, server, account, folder, sync, finished, messages, senders, connection }
-}
+import { generateMessages, rawMessage } from './imapServer.mjs'
+import { until } from './helpers'
+import { cleanups, isLogin, serve, setup } from './serverContext'
 
 describe('connections', () => {
   it('connects over TLS and reports the folders', async () => {

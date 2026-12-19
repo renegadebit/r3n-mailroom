@@ -5,18 +5,19 @@
  */
 import type { ConnectionTestResult } from '@shared/domain'
 import { cancelled, EngineError, type EngineErrorKind } from './errors'
-import type { ConnectionConfig, MailEngine, RemoteFolder, SyncSink } from './types'
+import type { ConnectionConfig, MailEngine, MoveRequest, MoveSink, RemoteFolder, SyncSink } from './types'
 
 export interface Port {
   send(message: unknown): void
   onMessage(listener: (message: unknown) => void): void
 }
 
-type Method = 'testConnection' | 'listFolders' | 'syncFolder'
-type SinkMethod = keyof SyncSink
+type Method = 'testConnection' | 'listFolders' | 'syncFolder' | 'moveMessages'
+type Sink = SyncSink & MoveSink
+type SinkMethod = keyof Sink
 
 type ToEngine =
-  | { type: 'call'; id: number; method: Method; config: ConnectionConfig; path?: string }
+  | { type: 'call'; id: number; method: Method; config: ConnectionConfig; path?: string; move?: MoveRequest }
   | { type: 'cancel'; id: number }
   /** Answer to a `sink` message. */
   | { type: 'sinkResult'; id: number; ok: boolean; value?: unknown }
@@ -30,7 +31,7 @@ type FromEngine =
 export function serveEngine(engine: MailEngine, port: Port): void {
   interface Running {
     abort: AbortController
-    answer?: { resolve: (value: unknown) => void; reject: (err: Error) => void }
+    answer?: { resolve: (value: unknown) => void; reject: (err: Error) => void; uninterruptible?: boolean }
   }
   const running = new Map<number, Running>()
   const send = (message: FromEngine) => port.send(message)
@@ -50,14 +51,23 @@ export function serveEngine(engine: MailEngine, port: Port): void {
     }
   }
 
+  /** What has moved must be recorded even after a request to stop, so this ignores the signal. */
+  const moveSinkFor = (id: number, state: Running): MoveSink => ({
+    moved: (batch) =>
+      new Promise((resolve, reject) => {
+        state.answer = { resolve: () => resolve(), reject, uninterruptible: true }
+        send({ type: 'sink', id, method: 'moved', args: [batch] })
+      })
+  })
+
   async function handle(call: Extract<ToEngine, { type: 'call' }>) {
     const state: Running = { abort: new AbortController() }
     running.set(call.id, state)
     try {
-      const value =
-        call.method === 'syncFolder'
-          ? await engine.syncFolder(call.config, call.path ?? '', sinkFor(call.id, state), state.abort.signal)
-          : await engine[call.method](call.config)
+      let value: unknown
+      if (call.method === 'syncFolder') await engine.syncFolder(call.config, call.path ?? '', sinkFor(call.id, state), state.abort.signal)
+      else if (call.method === 'moveMessages') await engine.moveMessages(call.config, call.move!, moveSinkFor(call.id, state), state.abort.signal)
+      else value = await engine[call.method](call.config)
       send({ type: 'result', id: call.id, value })
     } catch (err) {
       const e = err instanceof EngineError ? err : new EngineError('unknown', 'The mail engine failed unexpectedly.')
@@ -73,11 +83,15 @@ export function serveEngine(engine: MailEngine, port: Port): void {
     const state = running.get(message.id)
     if (!state) return
     const answer = state.answer
-    state.answer = undefined
     if (message.type === 'cancel') {
       state.abort.abort()
+      if (answer?.uninterruptible) return
+      state.answer = undefined
       answer?.reject(cancelled())
-    } else if (message.ok) answer?.resolve(message.value)
+      return
+    }
+    state.answer = undefined
+    if (message.ok) answer?.resolve(message.value)
     else answer?.reject(new EngineError('sink', 'The messages could not be stored.'))
   })
 }
@@ -91,29 +105,29 @@ export function connectEngine(port: Port): EngineConnection {
   interface Pending {
     resolve: (value: unknown) => void
     reject: (err: Error) => void
-    sink?: SyncSink
+    sink?: Partial<Sink>
   }
   const pending = new Map<number, Pending>()
   let nextId = 1
   const send = (message: ToEngine) => port.send(message)
 
-  function call<T>(method: Method, config: ConnectionConfig, extra: { path?: string; sink?: SyncSink; signal?: AbortSignal } = {}): Promise<T> {
+  function call<T>(method: Method, config: ConnectionConfig, extra: { path?: string; move?: MoveRequest; sink?: Partial<Sink>; signal?: AbortSignal } = {}): Promise<T> {
     if (extra.signal?.aborted) return Promise.reject(cancelled())
     const id = nextId++
     const onAbort = () => send({ type: 'cancel', id })
     extra.signal?.addEventListener('abort', onAbort, { once: true })
     return new Promise<unknown>((resolve, reject) => {
       pending.set(id, { resolve, reject, sink: extra.sink })
-      send({ type: 'call', id, method, config, path: extra.path })
+      send({ type: 'call', id, method, config, path: extra.path, move: extra.move })
     }).finally(() => {
       pending.delete(id)
       extra.signal?.removeEventListener('abort', onAbort)
     }) as Promise<T>
   }
 
-  async function runSink(id: number, sink: SyncSink | undefined, method: SinkMethod, args: unknown[]) {
+  async function runSink(id: number, sink: Partial<Sink> | undefined, method: SinkMethod, args: unknown[]) {
     try {
-      if (!sink) throw new Error('No sink')
+      if (!sink?.[method]) throw new Error('No sink')
       const value = await (sink[method] as (...a: unknown[]) => Promise<unknown>)(...args)
       send({ type: 'sinkResult', id, ok: true, value })
     } catch {
@@ -138,6 +152,7 @@ export function connectEngine(port: Port): EngineConnection {
     testConnection: (config) => call<ConnectionTestResult>('testConnection', config),
     listFolders: (config) => call<RemoteFolder[]>('listFolders', config),
     syncFolder: (config, path, sink, signal) => call<void>('syncFolder', config, { path, sink, signal }),
+    moveMessages: (config, move, sink, signal) => call<void>('moveMessages', config, { move, sink, signal }),
     close: disconnected,
     disconnected
   }

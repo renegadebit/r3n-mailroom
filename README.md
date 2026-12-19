@@ -12,12 +12,12 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - List an account's folders with message and unread counts.
 - Synchronise message details from the folders you choose, with progress and cancel.
 - **Inbox**: search, sort, filter and page through synchronised messages.
-- **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Decisions are only recorded: nothing acts on them yet.
+- **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
-**Not built yet**: carrying out cleanup decisions, Rules (a placeholder), reading message bodies, sending email, and automatic or background synchronisation.
+**Not built yet**: Rules (a placeholder), reading message bodies, sending email, and automatic or background synchronisation.
 
-**Mailroom is read-only for now.** It cannot mark, move or delete anything on your mail server.
+**Mailroom never deletes email.** Everything is read-only except carrying out Cleanup Queue decisions, which moves messages to the account's own bin or archive folder after you confirm.
 
 Windows is the current target. Nothing is deliberately Windows-only, but other systems are untested.
 
@@ -60,7 +60,7 @@ For **Zoho Mail**:
 ```
 Renderer (Vue 3, Pinia)          Main process                          Mail engine (utility process)
 sandboxed, no Node      ──IPC──▶ Zod-validated handlers      ──port──▶ ImapFlow: LIST, STATUS,
-                        ◀─────── services → repositories     ◀──────── EXAMINE, FETCH
+                        ◀─────── services → repositories     ◀──────── EXAMINE, FETCH, MOVE
                                  → SQLite
 ```
 
@@ -69,7 +69,7 @@ sandboxed, no Node      ──IPC──▶ Zod-validated handlers      ──por
 | `src/shared/` | Domain types, Zod schemas and the typed IPC contract |
 | `src/preload/` | The bridge: `invoke()` and `on()`, each limited to an allowlist |
 | `src/main/ipc/` | Validation, dispatch and error envelopes |
-| `src/main/services/` | Accounts, credentials and the synchronisation queue |
+| `src/main/services/` | Accounts, credentials, synchronisation and cleanup |
 | `src/main/repositories/` | SQL only |
 | `src/main/db/` | Connection and append-only migrations |
 | `src/main/engine/` | The mail engine and its message protocol |
@@ -79,7 +79,7 @@ To add an IPC channel, name it in `channels.ts`, describe it in `contract.ts` an
 
 ### The mail engine is replaceable
 
-`src/main/engine/types.ts` defines `MailEngine`: three methods that exchange plain data. The engine knows nothing about the database or the interface. In the app it runs in its own process, so parsing mail cannot freeze the window. A native implementation could replace it without changes elsewhere.
+`src/main/engine/types.ts` defines `MailEngine`: four methods that exchange plain data. The engine knows nothing about the database or the interface. In the app it runs in its own process, so parsing mail cannot freeze the window. A native implementation could replace it without changes elsewhere.
 
 ### How synchronisation works
 
@@ -90,6 +90,20 @@ Folders synchronise one at a time. Each run:
 3. Downloads details of the missing messages, newest first, in batches of 200. Each batch is stored before the next is requested.
 
 Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot create duplicates. A run that is cancelled or loses its connection keeps what it stored, and the next run fetches the rest. Bodies and attachments are never downloaded; attachment counts come from the message structure.
+
+### How carrying out decisions works
+
+The preview is worked out from the messages stored on your computer. Moving them then follows these rules:
+
+- The set of messages must be the one that was previewed. If email or decisions have changed, the run is refused and a new preview is shown.
+- The server must support the `MOVE` extension. Copying and then deleting is never used as a substitute.
+- The folder's UIDVALIDITY must match the stored one, or nothing is moved.
+- Flags are read again before each batch of up to 200. Messages flagged by then stay where they are.
+- Bin moves every stored message from the sender, "keep for a time" moves those older than the chosen days, and archive moves only those in the inbox. Keep and protect move nothing.
+- Only synchronised folders are covered. Own addresses, Sent, Drafts, Bin and Spam are left out.
+- Each batch is recorded, so a run can be stopped and later put back. This needs a server with `UIDPLUS`, and only works while the messages are still in the bin. Gmail's other labels are not restored.
+
+If the connection drops during a batch, synchronise the folder: that brings the local copy back in line with the server.
 
 ### Things to know about the data
 

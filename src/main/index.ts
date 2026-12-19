@@ -57,7 +57,8 @@ function registerIpc(database: Db): void {
     engine,
     cipher: osCipher,
     logger,
-    onSyncProgress: (status) => notifyRenderer('sync:progress', status)
+    onSyncProgress: (status) => notifyRenderer('sync:progress', status),
+    onCleanupProgress: (status) => notifyRenderer('cleanup:progress', status)
   })
   const handlers = createHandlers(context, {
     getAppInfo: () => ({
@@ -167,12 +168,14 @@ if (!isSmokeTest && !app.requestSingleInstanceLock()) {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  // Let a running synchronisation finish its current write before the database closes.
+  // Let a synchronisation or move finish its current batch before the database closes.
   let stopped = false
   app.on('before-quit', (event) => {
     if (stopped || !context) return
     event.preventDefault()
-    const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000))
+    // Longer than a batch normally takes: an interrupted move could not be put back from here.
+    const giveUp = new Promise<void>((resolve) => setTimeout(resolve, context!.services.cleanup.status()?.state === 'running' ? 15_000 : 3000))
+    context.services.cleanup.stop()
     void Promise.race([context.services.sync.stopAll(), giveUp]).finally(() => {
       stopped = true
       app.quit()

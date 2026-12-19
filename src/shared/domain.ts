@@ -168,6 +168,57 @@ export interface CleanupTotal {
   totalSize: number
 }
 
+/** Decisions that move email on the server. The others leave it where it is. */
+export const CLEANUP_ACTIONS = ['trash', 'expire', 'archive'] as const
+export type CleanupAction = (typeof CLEANUP_ACTIONS)[number]
+
+/** What carrying out the decisions would move. */
+export interface CleanupPlan {
+  /** When ages were worked out. Handed back with `token` to run exactly this plan. */
+  asOf: string
+  token: string
+  /** Of the chosen actions; `actions` covers all of them. */
+  messageCount: number
+  totalSize: number
+  actions: {
+    action: CleanupAction
+    senderCount: number
+    messageCount: number
+    totalSize: number
+    /** Left alone because they are flagged. */
+    flaggedCount: number
+    /** Impossible to move: the account has no known bin or archive folder. */
+    blockedCount: number
+  }[]
+  /** Largest first, limited in number. */
+  senders: { senderKey: string; name: string; action: CleanupAction; keepDays: number | null; messageCount: number; totalSize: number }[]
+  /** The messages that would move first, which are the ones a test run moves. */
+  sample: { id: number; senderKey: string; senderName: string; subject: string; receivedAt: string; action: CleanupAction; toPath: string }[]
+}
+
+/** Email moved earlier. */
+export interface CleanupRun {
+  id: number
+  startedAt: string
+  messageCount: number
+  totalSize: number
+  restoredCount: number
+  restorableCount: number
+}
+
+export interface CleanupStatus {
+  kind: 'apply' | 'restore'
+  state: 'running' | 'done' | 'stopped' | 'error'
+  processed: number
+  total: number
+  moved: number
+  /** Flagged on the server since the last synchronisation, so left alone. */
+  flagged: number
+  /** No longer in the folder. */
+  missing: number
+  error: string | null
+}
+
 export interface DecisionRecord {
   senderKey: string
   decision: CleanupDecision | null

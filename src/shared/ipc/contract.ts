@@ -4,15 +4,18 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
   accountTestSchema,
   cleanupAgeSchema,
   cleanupDecideSchema,
+  cleanupPlanSchema,
   cleanupQuerySchema,
   cleanupRestoreSchema,
+  cleanupRunIdSchema,
+  cleanupStartSchema,
   folderIdSchema,
   idInputSchema,
   messageQuerySchema,
@@ -60,7 +63,15 @@ export const ipcContract = {
   'cleanup:age': def<CleanupAge>()(cleanupAgeSchema),
   /** Records decisions locally; no email is touched. Returns the earlier ones, for undo. */
   'cleanup:decide': def<DecisionRecord[]>()(cleanupDecideSchema),
-  'cleanup:restore': def<void>()(cleanupRestoreSchema)
+  'cleanup:restore': def<void>()(cleanupRestoreSchema),
+  'cleanup:plan': def<CleanupPlan>()(cleanupPlanSchema),
+  /** Moves email on the mail server, as previewed by `cleanup:plan`. */
+  'cleanup:start': def<CleanupStatus>()(cleanupStartSchema),
+  'cleanup:stop': def<void>()(none),
+  'cleanup:status': def<CleanupStatus | null>()(none),
+  'cleanup:runs': def<CleanupRun[]>()(none),
+  /** Moves the email of an earlier run back to where it was. */
+  'cleanup:putBack': def<CleanupStatus>()(cleanupRunIdSchema)
 } satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
 
 export type IpcContract = typeof ipcContract

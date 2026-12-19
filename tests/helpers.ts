@@ -19,6 +19,7 @@ export const stubEngine = (over: Partial<MailEngine> = {}): MailEngine => ({
   testConnection: () => Promise.reject(new Error('not expected')),
   listFolders: async () => [inboxFolder],
   syncFolder: () => Promise.reject(new Error('not expected')),
+  moveMessages: () => Promise.reject(new Error('not expected')),
   close: () => {},
   ...over
 })

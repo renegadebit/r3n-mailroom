@@ -6,6 +6,7 @@ import type { ConnectionConfig, MailEngine } from '../engine/types'
 import { AppError, notFound, translateDbError } from '../errors'
 import type { AccountRepository } from '../repositories/accountRepository'
 import type { FolderRepository } from '../repositories/folderRepository'
+import type { CleanupService } from './cleanupService'
 import type { CredentialService } from './credentialService'
 import type { SyncService } from './syncService'
 
@@ -21,9 +22,10 @@ interface Deps {
   credentials: CredentialService
   engine: MailEngine
   sync: SyncService
+  cleanup: Pick<CleanupService, 'assertIdle'>
 }
 
-export function createAccountService({ db, accounts, folders, credentials, engine, sync }: Deps) {
+export function createAccountService({ db, accounts, folders, credentials, engine, sync, cleanup }: Deps) {
   const require = (id: number): Account => {
     const account = accounts.get(id)
     if (!account) throw notFound('Account', id)
@@ -53,6 +55,7 @@ export function createAccountService({ db, accounts, folders, credentials, engin
       }
       const secret = input.password === undefined ? undefined : await credentials.encrypt(input.password)
       if (existing && sync.isActive(existing.id)) throw new AppError('CONFLICT', 'Wait for synchronisation to finish, or cancel it, before editing this account.')
+      cleanup.assertIdle()
       try {
         return db.transaction(() => {
           const id = existing?.id ?? accounts.insert(input)
@@ -80,6 +83,7 @@ export function createAccountService({ db, accounts, folders, credentials, engin
     /** Local only: the mailbox on the server is untouched. */
     async delete(id: number): Promise<void> {
       require(id)
+      cleanup.assertIdle()
       await sync.stopAccount(id)
       accounts.delete(id)
     },

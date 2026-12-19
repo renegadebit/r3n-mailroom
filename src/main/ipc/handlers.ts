@@ -33,7 +33,19 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'cleanup:list': (query) => repos.cleanup.list(query),
     'cleanup:totals': () => repos.cleanup.totals(),
     'cleanup:age': (query) => repos.cleanup.age(query),
-    'cleanup:decide': ({ filter, key, decision, keepDays }) => repos.cleanup.decide(filter, key, decision, keepDays),
-    'cleanup:restore': (entries) => repos.cleanup.restore(entries)
+    'cleanup:decide': ({ filter, key, decision, keepDays }) => {
+      services.cleanup.assertIdle()
+      return repos.cleanup.decide(filter, key, decision, keepDays)
+    },
+    'cleanup:restore': (entries) => {
+      services.cleanup.assertIdle()
+      repos.cleanup.restore(entries)
+    },
+    'cleanup:plan': ({ actions }) => services.cleanup.plan(actions),
+    'cleanup:start': (input) => services.cleanup.start(input),
+    'cleanup:stop': () => services.cleanup.stop(),
+    'cleanup:status': () => services.cleanup.status(),
+    'cleanup:runs': () => services.cleanup.runs(),
+    'cleanup:putBack': ({ runId }) => services.cleanup.restore(runId)
   }
 }

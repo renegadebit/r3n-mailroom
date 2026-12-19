@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
+import { CLEANUP_ACTIONS, CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
 
 const id = z.number().int().positive()
 // eslint-disable-next-line no-control-regex
@@ -81,6 +81,20 @@ export const cleanupRestoreSchema = z
   .array(z.object({ senderKey, ...decided }).strict().refine(daysMatch, 'Days belong to a timed decision'))
   .max(200_000)
 
+const cleanupActions = z.array(z.enum(CLEANUP_ACTIONS)).max(CLEANUP_ACTIONS.length)
+export const cleanupPlanSchema = z.object({ actions: cleanupActions }).strict()
+export const cleanupStartSchema = z
+  .object({
+    actions: cleanupActions.min(1),
+    /** Both from the plan the user saw. */
+    asOf: z.iso.datetime(),
+    token: z.string().max(60),
+    /** Move only this many, as a test. */
+    limit: z.number().int().min(1).max(1000).nullable()
+  })
+  .strict()
+export const cleanupRunIdSchema = z.object({ runId: z.number().int().positive() }).strict()
+
 export const MESSAGE_SORTS = ['sender', 'subject', 'received', 'account', 'folder', 'size'] as const
 export type MessageSort = (typeof MESSAGE_SORTS)[number]
 
@@ -102,6 +116,7 @@ export type SenderSort = (typeof SENDER_SORTS)[number]
 export const senderQuerySchema = z.object({ ...paging, sort: z.enum(SENDER_SORTS).default('count') }).strict()
 
 export type CleanupFilter = z.output<typeof cleanupFilterSchema>
+export type CleanupStartInput = z.output<typeof cleanupStartSchema>
 export type CleanupAgeQuery = z.output<typeof cleanupAgeSchema>
 export type CleanupQuery = z.output<typeof cleanupQuerySchema>
 export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>

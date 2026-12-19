@@ -6,6 +6,7 @@ import type { AccountRepository } from '../repositories/accountRepository'
 import type { FolderRepository } from '../repositories/folderRepository'
 import type { SyncRepository, SyncTarget } from '../repositories/syncRepository'
 import type { CredentialService } from './credentialService'
+import type { JobQueue } from './jobQueue'
 
 interface Deps {
   accounts: AccountRepository
@@ -13,6 +14,7 @@ interface Deps {
   store: SyncRepository
   credentials: CredentialService
   engine: MailEngine
+  queue: JobQueue
   onProgress: (status: SyncStatus) => void
   logger: { error(message: string, err?: unknown): void }
 }
@@ -25,11 +27,10 @@ interface Job {
 
 const PROGRESS_INTERVAL_MS = 150
 
-/** Copies folders from the server one at a time. Nothing here, or in the engine, writes to the server. */
-export function createSyncService({ accounts, folders, store, credentials, engine, onProgress, logger }: Deps) {
+/** Copies folders from the server one at a time. Nothing here writes to the server. */
+export function createSyncService({ accounts, folders, store, credentials, engine, queue, onProgress, logger }: Deps) {
   /** The latest job of each folder, kept after it ends so the outcome stays visible. */
   const jobs = new Map<number, Job>()
-  let queue: Promise<void> = Promise.resolve()
 
   async function run({ status, abort }: Job): Promise<void> {
     let lastSent = 0
@@ -143,7 +144,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
         error: null
       }
       const job: Job = { status, abort: new AbortController(), finished: Promise.resolve() }
-      job.finished = queue = queue.then(() => run(job))
+      job.finished = queue.run(() => run(job))
       jobs.set(folderId, job)
       onProgress({ ...status })
       return { ...status }
@@ -167,7 +168,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
     /** Stop everything, for quitting. */
     async stopAll(): Promise<void> {
       for (const job of jobs.values()) job.abort.abort()
-      await queue
+      await queue.idle()
     }
   }
 }

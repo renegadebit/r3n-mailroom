@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { CleanupAge, CleanupDecision, CleanupGroup, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
 import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
+import CleanupRunPanel from '../components/CleanupRunPanel.vue'
 import MessageTable from '../components/MessageTable.vue'
 import Monogram from '../components/Monogram.vue'
 import { useDebounced } from '../composables/useDebounced'
@@ -38,6 +39,8 @@ const appliedSearch = useDebounced(search)
 const filter = computed(() => ({ show: options.show, groupBy: options.groupBy, preset: options.preset, search: appliedSearch.value }))
 const narrowed = computed(() => options.preset !== 'all' || appliedSearch.value !== '')
 
+/** Showing the preview of what the decisions would move, instead of the queue. */
+const carryingOut = ref(false)
 const page = ref<CleanupPage | null>(null)
 const totals = ref<CleanupTotal[]>([])
 const index = ref(0)
@@ -163,7 +166,7 @@ function releaseSelect(e: Event) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (modalOpen() || isTypingTarget(e.target) || e.altKey) return
+  if (carryingOut.value || modalOpen() || isTypingTarget(e.target) || e.altKey) return
   const key = e.key.toLowerCase()
   if (e.ctrlKey) {
     if (key !== 'z' || e.shiftKey) return
@@ -196,19 +199,21 @@ onBeforeUnmount(() => {
         <button
           v-for="t in TABS"
           :key="t.value"
-          :aria-pressed="options.show === t.value"
+          :aria-pressed="!carryingOut && options.show === t.value"
           :title="`${plural(totalFor(t.value)?.messageCount ?? 0, 'message')}, ${formatSize(totalFor(t.value)?.totalSize ?? 0)}`"
-          @click="options.show = t.value"
+          @click="options.show = t.value; carryingOut = false"
         >
           {{ t.label }} <span class="ml-0.5 font-normal tabular-nums opacity-75">{{ formatCount(totalFor(t.value)?.senderCount ?? 0) }}</span>
         </button>
       </div>
       <button class="btn btn-ghost btn-sm" :disabled="!undoStack.length" :title="undoStack.at(-1)?.label" @click="undo">Undo <kbd class="kbd kbd-xs">Ctrl Z</kbd></button>
       <div class="flex-1" />
-      <span class="pr-1 text-xs text-base-content/60">Decisions are only noted on this computer. No email is moved.</span>
+      <span class="text-xs text-base-content/60">Nothing moves until you carry it out.</span>
+      <button class="btn btn-sm" :class="{ 'btn-primary': carryingOut }" :aria-pressed="carryingOut" data-testid="carry-out" @click="carryingOut = !carryingOut">Carry out…</button>
     </div>
 
-    <div class="flex min-h-0 flex-1 gap-1.5">
+    <CleanupRunPanel v-if="carryingOut" />
+    <div v-else class="flex min-h-0 flex-1 gap-1.5">
       <section class="panel w-80 shrink-0 xl:w-96" aria-label="Senders">
         <div class="grid grid-cols-2 gap-1.5 p-2">
           <input ref="searchBox" v-model="search" type="search" class="input input-sm col-span-2 w-full" maxlength="200" placeholder="Search senders (/)" aria-label="Search senders" @keydown.esc="searchBox?.blur()" />

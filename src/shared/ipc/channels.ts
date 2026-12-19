@@ -2,7 +2,7 @@
  * The complete list of IPC channels. Kept free of runtime dependencies so the
  * sandboxed preload script can import it to enforce an allowlist.
  */
-import type { SyncStatus } from '../domain'
+import type { CleanupStatus, SyncStatus } from '../domain'
 
 export const IPC_CHANNELS = [
   'app:getInfo',
@@ -27,7 +27,13 @@ export const IPC_CHANNELS = [
   'cleanup:totals',
   'cleanup:age',
   'cleanup:decide',
-  'cleanup:restore'
+  'cleanup:restore',
+  'cleanup:plan',
+  'cleanup:start',
+  'cleanup:stop',
+  'cleanup:status',
+  'cleanup:runs',
+  'cleanup:putBack'
 ] as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number]
@@ -35,9 +41,10 @@ export type IpcChannel = (typeof IPC_CHANNELS)[number]
 /** Main-to-renderer notifications. The renderer can listen to these and nothing else. */
 export interface IpcEvents {
   'sync:progress': SyncStatus
+  'cleanup:progress': CleanupStatus
 }
 export type IpcEventName = keyof IpcEvents
-export const IPC_EVENTS: readonly IpcEventName[] = ['sync:progress']
+export const IPC_EVENTS: readonly IpcEventName[] = ['sync:progress', 'cleanup:progress']
 
 export interface IpcErrorPayload {
   /** CONNECTION: the mail server could not be reached, refused the login, or failed. */

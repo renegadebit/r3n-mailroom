@@ -4,18 +4,20 @@ import { errorMessage } from './api'
 import AppShell from './layouts/AppShell.vue'
 import { useAccountsStore } from './stores/accounts'
 import { useAppStore } from './stores/app'
+import { useCleanupStore } from './stores/cleanup'
 import { useSyncStore } from './stores/sync'
 
 const app = useAppStore()
 const accounts = useAccountsStore()
 const sync = useSyncStore()
+const cleanup = useCleanupStore()
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const error = ref('')
 
 async function boot() {
   state.value = 'loading'
   try {
-    await Promise.all([app.load(), accounts.load(), sync.init()])
+    await Promise.all([app.load(), accounts.load(), sync.init(), cleanup.init()])
     state.value = 'ready'
   } catch (err) {
     error.value = errorMessage(err)

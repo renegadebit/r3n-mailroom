@@ -34,6 +34,7 @@ export function createProcessEngine(script: string, logger: Logger): MailEngine 
     testConnection: (config) => engine().testConnection(config),
     listFolders: (config) => engine().listFolders(config),
     syncFolder: (config, path, sink, signal) => engine().syncFolder(config, path, sink, signal),
+    moveMessages: (config, request, sink, signal) => engine().moveMessages(config, request, sink, signal),
     close() {
       const stopping = current
       current = null

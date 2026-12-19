@@ -1,4 +1,4 @@
-import type { SyncStatus } from '@shared/domain'
+import type { CleanupStatus, SyncStatus } from '@shared/domain'
 import type { Db } from './db/connection'
 import type { MailEngine } from './engine/types'
 import { createAccountRepository } from './repositories/accountRepository'
@@ -6,16 +6,20 @@ import { createCleanupRepository } from './repositories/cleanupRepository'
 import { createDashboardRepository } from './repositories/dashboardRepository'
 import { createFolderRepository } from './repositories/folderRepository'
 import { createMessageRepository } from './repositories/messageRepository'
+import { createMoveRepository } from './repositories/moveRepository'
 import { createSettingsRepository } from './repositories/settingsRepository'
 import { createSyncRepository } from './repositories/syncRepository'
 import { createAccountService } from './services/accountService'
+import { createCleanupService } from './services/cleanupService'
 import { createCredentialService, type SecretCipher } from './services/credentialService'
+import { createJobQueue } from './services/jobQueue'
 import { createSyncService } from './services/syncService'
 
 export interface ContextOptions {
   engine: MailEngine
   cipher: SecretCipher
   onSyncProgress?: (status: SyncStatus) => void
+  onCleanupProgress?: (status: CleanupStatus) => void
   logger?: { error(message: string, err?: unknown): void }
 }
 
@@ -24,11 +28,13 @@ export interface ContextOptions {
  * Tests build the same context with an in-memory database and an in-process engine.
  */
 export function createAppContext(db: Db, options: ContextOptions) {
-  const { engine, cipher, onSyncProgress = () => {}, logger = console } = options
+  const { engine, cipher, onSyncProgress = () => {}, onCleanupProgress = () => {}, logger = console } = options
   const accounts = createAccountRepository(db)
   const folders = createFolderRepository(db)
   const credentials = createCredentialService(accounts, cipher)
-  const sync = createSyncService({ accounts, folders, store: createSyncRepository(db), credentials, engine, onProgress: onSyncProgress, logger })
+  const queue = createJobQueue()
+  const sync = createSyncService({ accounts, folders, store: createSyncRepository(db), credentials, engine, queue, onProgress: onSyncProgress, logger })
+  const cleanup = createCleanupService({ accounts, moves: createMoveRepository(db), credentials, engine, sync, queue, onProgress: onCleanupProgress, logger })
   return {
     repos: {
       settings: createSettingsRepository(db),
@@ -38,7 +44,8 @@ export function createAppContext(db: Db, options: ContextOptions) {
     },
     services: {
       sync,
-      accounts: createAccountService({ db, accounts, folders, credentials, engine, sync })
+      cleanup,
+      accounts: createAccountService({ db, accounts, folders, credentials, engine, sync, cleanup })
     }
   }
 }

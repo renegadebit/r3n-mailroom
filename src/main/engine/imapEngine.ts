@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks'
-import { ImapFlow, type FetchMessageObject, type FetchQueryObject } from 'imapflow'
+import { ImapFlow, type CopyResponseObject, type FetchMessageObject, type FetchQueryObject } from 'imapflow'
 import { cancelled, EngineError, toEngineError } from './errors'
 import { cleanText, toFlags, toRemoteMessage, toUidSet } from './normalise'
 import type { ConnectionConfig, MailEngine, RemoteFlags, RemoteMessage } from './types'
@@ -9,16 +9,18 @@ export interface ImapEngineOptions {
   ca?: string
   flagBatch?: number
   messageBatch?: number
+  moveBatch?: number
 }
 
 const MB = 1024 * 1024
 /** Metadata only: never the body, so nothing here can mark a message as read. */
 const METADATA: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true }
 
-/** IMAP over ImapFlow. Uses only LIST, STATUS, EXAMINE and FETCH: it cannot change a mailbox. */
+/** IMAP over ImapFlow. Only `moveMessages` can change a mailbox; the rest uses LIST, STATUS, EXAMINE and FETCH. */
 export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
   const flagBatch = options.flagBatch ?? 2000
   const messageBatch = options.messageBatch ?? 200
+  const moveBatch = options.moveBatch ?? 200
   const open = new Set<ImapFlow>()
 
   async function withClient<T>(config: ConnectionConfig, run: (client: ImapFlow) => Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -157,6 +159,43 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
         },
         signal
       )
+    },
+
+    moveMessages(config, { from, to, uidValidity, uids, leaveFlagged }, sink, signal) {
+      if (signal.aborted) return Promise.reject(cancelled())
+      // The signal is only checked between batches: cutting the connection during a MOVE would
+      // leave it unknown whether the batch moved.
+      return withClient(config, async (client) => {
+        // Without MOVE, ImapFlow would copy, mark as deleted and expunge.
+        if (!client.capabilities.has('MOVE')) throw new EngineError('folder', 'This mail server does not support moving email safely, so nothing was moved.')
+        const box = await client.mailboxOpen(from).catch((err: unknown) => {
+          if (!client.usable) throw err
+          throw new EngineError('folder', `The folder “${cleanText(from, 200)}” could not be opened. Refresh the folder list and try again.`)
+        })
+        if (Number(box.uidValidity) !== uidValidity) throw new EngineError('folder', `The server has renumbered “${cleanText(from, 200)}”. Synchronise it, then try again.`)
+
+        for (let i = 0; i < uids.length; i += moveBatch) {
+          if (signal.aborted) throw cancelled()
+          const batch = uids.slice(i, i + moveBatch)
+          const present = new Map<number, boolean>()
+          for await (const msg of client.fetch(toUidSet(batch), { uid: true, flags: true }, { uid: true })) present.set(msg.uid, toFlags(msg).isFlagged)
+          const missing = batch.filter((uid) => !present.has(uid))
+          const flagged = leaveFlagged ? batch.filter((uid) => present.get(uid)) : []
+          const wanted = batch.filter((uid) => present.has(uid) && !flagged.includes(uid))
+          let result: CopyResponseObject | undefined
+          if (wanted.length) {
+            const answer = await client.messageMove(toUidSet(wanted), to, { uid: true })
+            if (!answer) throw new EngineError('folder', `The server refused to move email to “${cleanText(to, 200)}”. Synchronise the folder before trying again.`)
+            result = answer
+          }
+          await sink.moved({
+            moved: wanted.map((uid) => ({ uid, newUid: result?.uidMap?.get(uid) ?? null })),
+            newUidValidity: result?.uidValidity === undefined ? null : Number(result.uidValidity),
+            flagged,
+            missing
+          })
+        }
+      })
     },
 
     close() {

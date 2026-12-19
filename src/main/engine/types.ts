@@ -65,10 +65,39 @@ export interface SyncSink {
   messages(batch: RemoteMessage[], skipped: number): Promise<void>
 }
 
+export interface MoveRequest {
+  from: string
+  to: string
+  /** The UIDs are only valid with this UIDVALIDITY; otherwise nothing is moved. */
+  uidValidity: number
+  uids: number[]
+  /** Skip messages that are flagged on the server at the time of moving. */
+  leaveFlagged: boolean
+}
+
+export interface MovedBatch {
+  /** `newUid` is null if the server did not report it. */
+  moved: { uid: number; newUid: number | null }[]
+  newUidValidity: number | null
+  flagged: number[]
+  missing: number[]
+}
+
+export interface MoveSink {
+  /** The server has moved these. The engine waits before moving more. */
+  moved(batch: MovedBatch): Promise<void>
+}
+
 export interface MailEngine {
   testConnection(config: ConnectionConfig): Promise<ConnectionTestResult>
   listFolders(config: ConnectionConfig): Promise<RemoteFolder[]>
   /** Read-only. Rejects with an EngineError of kind `cancelled` when aborted. */
   syncFolder(config: ConnectionConfig, path: string, sink: SyncSink, signal: AbortSignal): Promise<void>
+  /**
+   * The only method that changes a mailbox. Never deletes: it needs a server with the MOVE
+   * extension, where a message is always in one folder or the other. Stops between batches
+   * when aborted, rejecting with kind `cancelled`.
+   */
+  moveMessages(config: ConnectionConfig, request: MoveRequest, sink: MoveSink, signal: AbortSignal): Promise<void>
   close(): void
 }

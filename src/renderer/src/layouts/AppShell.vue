@@ -5,10 +5,12 @@ import AppIcon from '../components/AppIcon.vue'
 import ToastHost from '../components/ToastHost.vue'
 import { NAV_ITEMS } from '../router'
 import { useAppStore } from '../stores/app'
+import { useCleanupStore } from '../stores/cleanup'
 import { describeSync, useSyncStore } from '../stores/sync'
 
 const app = useAppStore()
 const sync = useSyncStore()
+const cleanup = useCleanupStore()
 const router = useRouter()
 
 function cycleTheme() {
@@ -65,7 +67,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <header class="flex h-10 shrink-0 items-center gap-3 pr-1 pl-3">
         <h1 class="truncate text-[15px] font-semibold">{{ $route.meta.title }}</h1>
         <div class="flex-1" />
-        <div v-if="sync.running" class="flex min-w-0 items-center gap-2 text-sm text-base-content/70" role="status">
+        <div v-if="cleanup.running" class="flex items-center gap-2 text-sm whitespace-nowrap text-base-content/70" role="status">
+          <span class="tabular-nums">{{ cleanup.running.kind === 'apply' ? 'Moving' : 'Putting back' }} {{ cleanup.running.processed.toLocaleString('en-GB') }} of {{ cleanup.running.total.toLocaleString('en-GB') }}</span>
+          <progress class="progress progress-primary w-28" :value="cleanup.running.processed" :max="cleanup.running.total" aria-label="Progress moving email" />
+          <button class="btn btn-ghost btn-xs" @click="cleanup.stop()">Stop</button>
+        </div>
+        <div v-else-if="sync.running" class="flex min-w-0 items-center gap-2 text-sm text-base-content/70" role="status">
           <span class="truncate" :title="`${sync.running.accountName} · ${sync.running.folderPath}`">{{ sync.running.folderPath }}</span>
           <span class="whitespace-nowrap tabular-nums">{{ describeSync(sync.running) }}</span>
           <progress

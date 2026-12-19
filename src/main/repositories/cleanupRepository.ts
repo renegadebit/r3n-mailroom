@@ -2,13 +2,12 @@ import type { CleanupAge, CleanupDecision, CleanupPage, CleanupTotal, DecisionRe
 import type { CleanupAgeQuery, CleanupFilter, CleanupQuery } from '@shared/schemas'
 import type { Db } from '../db/connection'
 
-/**
- * Messages the queue is about: each once, received rather than sent, and not already in the
- * bin or spam. `m` is the messages table. Shared with the message list so both always agree.
- */
-export const CLEANUP_SCOPE = `m.is_primary = 1
-  AND m.folder_id NOT IN (SELECT id FROM folders WHERE special_use IN ('\\Sent', '\\Drafts', '\\Trash', '\\Junk'))
+/** Received rather than sent, and not already in the bin or spam. `m` is the messages table. */
+export const CLEANUP_FOLDERS = `m.folder_id NOT IN (SELECT id FROM folders WHERE special_use IN ('\\Sent', '\\Drafts', '\\Trash', '\\Junk'))
   AND m.sender_key NOT IN (SELECT LOWER(email) FROM accounts)`
+
+/** Messages the queue is about, each once. Shared with the message list so both always agree. */
+export const CLEANUP_SCOPE = `m.is_primary = 1 AND ${CLEANUP_FOLDERS}`
 
 export const groupColumn = (groupBy: CleanupFilter['groupBy']) => (groupBy === 'domain' ? 'organisation' : 'sender_key')
 

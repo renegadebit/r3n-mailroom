@@ -68,7 +68,7 @@ export function generateMessages(count) {
 }
 
 /** @param {{ messages?: { raw: string, flags?: string[], internaldate?: Date }[], secure?: boolean, plugins?: string[] }} options */
-export async function startImapServer({ messages = [], secure = true, plugins = ['ID', 'SPECIAL-USE', 'NAMESPACE', 'UIDPLUS', 'ENABLE', 'CONDSTORE', ...(secure ? [] : ['STARTTLS'])] } = {}) {
+export async function startImapServer({ messages = [], secure = true, plugins = ['ID', 'SPECIAL-USE', 'NAMESPACE', 'UIDPLUS', 'MOVE', 'ENABLE', 'CONDSTORE', ...(secure ? [] : ['STARTTLS'])] } = {}) {
   const server = imapkit({
     plugins,
     users: { [username]: { password } },
@@ -79,7 +79,8 @@ export async function startImapServer({ messages = [], secure = true, plugins = 
       '': {
         separator: '/',
         folders: {
-          Archive: { folders: { 2024: {} } },
+          Archive: { 'special-use': '\\Archive', folders: { 2024: {} } },
+          Trash: { 'special-use': '\\Trash' },
           Sent: { 'special-use': '\\Sent' },
           Containers: { flags: ['\\Noselect'], folders: { Inside: {} } }
         }

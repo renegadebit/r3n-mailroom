@@ -1,0 +1,199 @@
+import { CLEANUP_ACTIONS, type CleanupAction, type CleanupPlan, type CleanupRun } from '@shared/domain'
+import type { Db } from '../db/connection'
+import type { MovedBatch } from '../engine/types'
+import { CLEANUP_FOLDERS } from './cleanupRepository'
+
+/** Messages that go from one folder to another in one go. */
+export interface MoveGroup {
+  accountId: number
+  fromPath: string
+  toPath: string
+  uidValidity: number
+  uids: number[]
+}
+
+interface MoveRow {
+  account_id: number
+  from_path: string
+  to_path: string
+  uid_validity: number
+  uid: number
+}
+
+const SAMPLE = 10
+const MAX_SENDERS = 300
+
+function toGroups(rows: MoveRow[]): MoveGroup[] {
+  const groups = new Map<string, MoveGroup>()
+  for (const r of rows) {
+    const key = JSON.stringify([r.account_id, r.from_path, r.to_path, r.uid_validity])
+    let group = groups.get(key)
+    if (!group) groups.set(key, (group = { accountId: r.account_id, fromPath: r.from_path, toPath: r.to_path, uidValidity: r.uid_validity, uids: [] }))
+    group.uids.push(r.uid)
+  }
+  return [...groups.values()]
+}
+
+/** Works out what the Cleanup Queue's decisions mean for stored messages, and records what was moved. */
+export function createMoveRepository(db: Db) {
+  db.exec(`CREATE TEMP TABLE IF NOT EXISTS cleanup_due (
+    id INTEGER PRIMARY KEY, account_id INTEGER, uid_validity INTEGER, uid INTEGER, size INTEGER, sender_key TEXT,
+    received_at TEXT, is_flagged INTEGER, action TEXT, keep_days INTEGER, from_path TEXT, to_path TEXT)`)
+  const clearDue = db.prepare(`DELETE FROM cleanup_due`)
+  // Archiving concerns the inbox only. Everything else counts a Gmail message once, whatever its
+  // labels. A message without a usable date is never treated as old.
+  const fillDue = db.prepare(`
+    INSERT INTO cleanup_due
+    WITH dest AS (
+      SELECT a.id AS account_id,
+        (SELECT path FROM folders WHERE account_id = a.id AND on_server = 1 AND is_selectable = 1 AND special_use = '\\Trash' ORDER BY id LIMIT 1) AS trash,
+        (SELECT path FROM folders WHERE account_id = a.id AND on_server = 1 AND is_selectable = 1 AND special_use IN ('\\Archive', '\\All')
+         ORDER BY special_use = '\\All', id LIMIT 1) AS archive
+      FROM accounts a)
+    SELECT m.id, m.account_id, m.uid_validity, m.uid, m.size, m.sender_key, m.received_at, m.is_flagged, x.decision, x.keep_days, f.path,
+           CASE x.decision WHEN 'archive' THEN d.archive ELSE d.trash END
+    FROM senders x
+    JOIN messages m ON m.sender_key = x.sender_key
+    JOIN folders f ON f.id = m.folder_id AND f.on_server = 1
+    JOIN dest d ON d.account_id = m.account_id
+    WHERE x.decision IN ('trash', 'expire', 'archive') AND ${CLEANUP_FOLDERS}
+      AND CASE x.decision
+        WHEN 'archive' THEN UPPER(f.path) = 'INBOX'
+        WHEN 'trash' THEN m.is_primary = 1
+        ELSE m.is_primary = 1 AND m.received_at > '1971' AND m.received_at < strftime('%Y-%m-%dT%H:%M:%fZ', @asOf, '-' || x.keep_days || ' days')
+      END`)
+  const fill = db.transaction((asOf: string) => {
+    clearDue.run()
+    fillDue.run({ asOf })
+  })
+
+  const actionTotals = db.prepare<[], { action: CleanupAction; senderCount: number; messageCount: number; totalSize: number; flaggedCount: number; blockedCount: number }>(
+    `SELECT action, COUNT(DISTINCT CASE WHEN is_flagged = 0 AND to_path IS NOT NULL THEN sender_key END) AS senderCount,
+       SUM(is_flagged = 0 AND to_path IS NOT NULL) AS messageCount,
+       SUM(CASE WHEN is_flagged = 0 AND to_path IS NOT NULL THEN size ELSE 0 END) AS totalSize,
+       SUM(is_flagged) AS flaggedCount, SUM(is_flagged = 0 AND to_path IS NULL) AS blockedCount
+     FROM cleanup_due GROUP BY action`
+  )
+  const movable = `is_flagged = 0 AND to_path IS NOT NULL AND action IN (SELECT value FROM json_each(@actions))`
+  const sum = db.prepare<{ actions: string }, { n: number; ids: number; kinds: number; size: number }>(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS ids,
+       COALESCE(SUM(id * CASE action WHEN 'archive' THEN 2 ELSE 1 END), 0) AS kinds, COALESCE(SUM(size), 0) AS size FROM cleanup_due WHERE ${movable}`
+  )
+  const senders = db.prepare<{ actions: string }, CleanupPlan['senders'][number]>(
+    `SELECT sender_key AS senderKey, action, keep_days AS keepDays, COUNT(*) AS messageCount, SUM(size) AS totalSize,
+       COALESCE((SELECT sender_name FROM messages n WHERE n.sender_key = d.sender_key AND n.sender_name <> '' ORDER BY n.received_at DESC LIMIT 1), '') AS name
+     FROM cleanup_due d WHERE ${movable} GROUP BY sender_key ORDER BY messageCount DESC, sender_key LIMIT ${MAX_SENDERS}`
+  )
+  // The test batch is the start of the same order, so the preview can list it exactly.
+  const order = `ORDER BY d.received_at, d.id`
+  const sample = db.prepare<{ actions: string }, CleanupPlan['sample'][number]>(
+    `SELECT d.id, d.action, d.to_path AS toPath, m.sender_name AS senderName, d.sender_key AS senderKey, m.subject, d.received_at AS receivedAt
+     FROM (SELECT * FROM cleanup_due WHERE ${movable}) d JOIN messages m ON m.id = d.id ${order} LIMIT ${SAMPLE}`
+  )
+  const items = db.prepare<{ actions: string; limit: number }, MoveRow>(
+    `SELECT account_id, from_path, to_path, uid_validity, uid FROM cleanup_due d WHERE ${movable} ${order} LIMIT @limit`
+  )
+
+  const insertRun = db.prepare(`INSERT INTO cleanup_runs DEFAULT VALUES`)
+  const deleteEmptyRun = db.prepare(`DELETE FROM cleanup_runs WHERE id = @id AND NOT EXISTS (SELECT 1 FROM cleanup_moves WHERE run_id = @id)`)
+  const findFolder = db.prepare<[number, string], number>(`SELECT id FROM folders WHERE account_id = ? AND path = ?`).pluck()
+  const findMessage = db.prepare<[number, number, number], { id: number; email_id: string | null; size: number; is_read: number }>(
+    `SELECT id, email_id, size, is_read FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
+  )
+  const deleteMessage = db.prepare(`DELETE FROM messages WHERE id = ?`)
+  const deleteCopies = db.prepare(`DELETE FROM messages WHERE account_id = ? AND email_id = ?`)
+  const setFlagged = db.prepare(`UPDATE messages SET is_flagged = 1 WHERE folder_id = ? AND uid_validity = ? AND uid = ?`)
+  const lowerCounts = db.prepare(
+    `UPDATE folders SET message_count = MAX(0, message_count - @gone), unread_count = MAX(0, unread_count - @unread) WHERE id = @id`
+  )
+  const insertMove = db.prepare(
+    `INSERT INTO cleanup_moves (run_id, account_id, from_path, to_path, to_uid_validity, to_uid, size)
+     VALUES (@runId, @accountId, @fromPath, @toPath, @toUidValidity, @toUid, @size)`
+  )
+  const runs = db.prepare<[], CleanupRun>(
+    `SELECT r.id, r.started_at AS startedAt, COUNT(*) AS messageCount, SUM(m.size) AS totalSize,
+       SUM(m.restored_at IS NOT NULL) AS restoredCount, SUM(m.restored_at IS NULL AND m.to_uid IS NOT NULL) AS restorableCount
+     FROM cleanup_runs r JOIN cleanup_moves m ON m.run_id = r.id GROUP BY r.id ORDER BY r.id DESC LIMIT 10`
+  )
+  // Going back, so the two paths swap.
+  const restorable = db.prepare<[number], MoveRow>(
+    `SELECT account_id, to_path AS from_path, from_path AS to_path, to_uid_validity AS uid_validity, to_uid AS uid
+     FROM cleanup_moves WHERE run_id = ? AND restored_at IS NULL AND to_uid IS NOT NULL AND to_uid_validity IS NOT NULL ORDER BY id`
+  )
+  const setRestored = db.prepare(
+    `UPDATE cleanup_moves SET restored_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+     WHERE run_id = ? AND account_id = ? AND to_path = ? AND to_uid_validity = ? AND to_uid = ?`
+  )
+
+  const recordMovedTx = db.transaction((runId: number, group: MoveGroup, batch: MovedBatch) => {
+    // What moved is recorded even if the folder has meanwhile gone from the local list.
+    const folderId = findFolder.get(group.accountId, group.fromPath) ?? 0
+    // In Gmail's bin a message loses every label, so its copies in other folders are gone too.
+    const toTrash = group.toPath === trashPath.get(group.accountId)
+    let unread = 0
+    const forget = (uid: number) => {
+      const row = findMessage.get(folderId, group.uidValidity, uid)
+      if (!row) return 0
+      unread += row.is_read ? 0 : 1
+      if (toTrash && row.email_id) deleteCopies.run(group.accountId, row.email_id)
+      else deleteMessage.run(row.id)
+      return row.size
+    }
+    for (const { uid, newUid } of batch.moved) {
+      const size = forget(uid)
+      insertMove.run({ runId, accountId: group.accountId, fromPath: group.fromPath, toPath: group.toPath, toUidValidity: batch.newUidValidity, toUid: newUid, size })
+    }
+    for (const uid of batch.missing) {
+      const row = findMessage.get(folderId, group.uidValidity, uid)
+      if (row) deleteMessage.run(row.id)
+    }
+    for (const uid of batch.flagged) setFlagged.run(folderId, group.uidValidity, uid)
+    lowerCounts.run({ id: folderId, gone: batch.moved.length, unread })
+  })
+  const trashPath = db
+    .prepare<[number], string>(`SELECT path FROM folders WHERE account_id = ? AND on_server = 1 AND is_selectable = 1 AND special_use = '\\Trash' ORDER BY id LIMIT 1`)
+    .pluck()
+
+  const recordRestoredTx = db.transaction((runId: number, group: MoveGroup, batch: MovedBatch) => {
+    for (const { uid } of batch.moved) setRestored.run(runId, group.accountId, group.fromPath, group.uidValidity, uid)
+  })
+
+  /** Identifies a set of messages and where they go, so a run can be refused if it would differ from its preview. */
+  const tokenFor = (s: { n: number; ids: number; kinds: number }) => `${s.n}:${s.ids}:${s.kinds}`
+
+  return {
+    plan(actions: CleanupAction[], asOf: string): CleanupPlan {
+      fill(asOf)
+      const selected = { actions: JSON.stringify(actions) }
+      const found = new Map(actionTotals.all().map((t) => [t.action, t]))
+      const total = sum.get(selected)!
+      return {
+        asOf,
+        token: tokenFor(total),
+        messageCount: total.n,
+        totalSize: total.size,
+        actions: CLEANUP_ACTIONS.map((action) => found.get(action) ?? { action, senderCount: 0, messageCount: 0, totalSize: 0, flaggedCount: 0, blockedCount: 0 }),
+        senders: senders.all(selected),
+        sample: sample.all(selected)
+      }
+    },
+
+    /** The messages of a plan, or null if they are no longer the ones that were previewed. */
+    groups(actions: CleanupAction[], asOf: string, token: string, limit: number | null): MoveGroup[] | null {
+      fill(asOf)
+      const selected = { actions: JSON.stringify(actions) }
+      if (tokenFor(sum.get(selected)!) !== token) return null
+      return toGroups(items.all({ ...selected, limit: limit ?? -1 }))
+    },
+
+    beginRun: (): number => Number(insertRun.run().lastInsertRowid),
+    /** Forget a run that moved nothing. */
+    endRun: (id: number): void => void deleteEmptyRun.run({ id }),
+    recordMoved: (runId: number, group: MoveGroup, batch: MovedBatch): void => void recordMovedTx(runId, group, batch),
+    runs: (): CleanupRun[] => runs.all(),
+    restorable: (runId: number): MoveGroup[] => toGroups(restorable.all(runId)),
+    recordRestored: (runId: number, group: MoveGroup, batch: MovedBatch): void => void recordRestoredTx(runId, group, batch),
+    folderId: (accountId: number, path: string): number | undefined => findFolder.get(accountId, path)
+  }
+}
+export type MoveRepository = ReturnType<typeof createMoveRepository>
