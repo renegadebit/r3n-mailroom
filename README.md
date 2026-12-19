@@ -12,7 +12,7 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - List an account's folders with message and unread counts.
 - Synchronise message details from the folders you choose, with progress and cancel.
 - **Inbox**: search, sort, filter and page through synchronised messages.
-- **Cleanup Queue**: go through senders and mark each one keep, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Decisions are only recorded: nothing acts on them yet.
+- **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Decisions are only recorded: nothing acts on them yet.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
 **Not built yet**: carrying out cleanup decisions, Rules (a placeholder), reading message bodies, sending email, and automatic or background synchronisation.

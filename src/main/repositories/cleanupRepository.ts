@@ -1,5 +1,5 @@
-import type { CleanupDecision, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
-import type { CleanupFilter, CleanupQuery } from '@shared/schemas'
+import type { CleanupAge, CleanupDecision, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
+import type { CleanupAgeQuery, CleanupFilter, CleanupQuery } from '@shared/schemas'
 import type { Db } from '../db/connection'
 
 /**
@@ -29,6 +29,7 @@ interface GroupRow {
   size: number
   first: string
   last: string
+  keep_days: number | null
   total: number
   all_senders: number
   all_messages: number
@@ -49,9 +50,9 @@ export function createCleanupRepository(db: Db) {
      SELECT x.decision, COUNT(*) AS senderCount, SUM(s.messages) AS messageCount, SUM(s.size) AS totalSize
      FROM s JOIN senders x ON x.sender_key = s.sender_key GROUP BY x.decision`
   )
-  const getDecision = db.prepare<[string], CleanupDecision | null>(`SELECT decision FROM senders WHERE sender_key = ?`).pluck()
+  const getDecision = db.prepare<[string], Omit<DecisionRecord, 'senderKey'>>(`SELECT decision, keep_days AS keepDays FROM senders WHERE sender_key = ?`)
   const setDecision = db.prepare(
-    `UPDATE senders SET decision = @decision, decided_at = CASE WHEN @decision IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
+    `UPDATE senders SET decision = @decision, keep_days = @keepDays, decided_at = CASE WHEN @decision IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
      WHERE sender_key = @senderKey`
   )
 
@@ -80,6 +81,7 @@ export function createCleanupRepository(db: Db) {
         `WITH s AS (${perSender})
          SELECT ${column} AS key, MIN(s.sender_key) AS sample, COUNT(*) AS senders, SUM(s.messages) AS messages, SUM(s.unread) AS unread,
                 SUM(s.flagged) AS flagged, SUM(s.size) AS size, MIN(s.first) AS first, MAX(s.last) AS last,
+                CASE WHEN MIN(x.keep_days) = MAX(x.keep_days) THEN MIN(x.keep_days) END AS keep_days,
                 COUNT(*) OVER () AS total, SUM(COUNT(*)) OVER () AS all_senders, SUM(SUM(s.messages)) OVER () AS all_messages,
                 SUM(SUM(s.flagged)) OVER () AS all_flagged, SUM(SUM(s.size)) OVER () AS all_size
          ${from} ${group}
@@ -99,18 +101,19 @@ export function createCleanupRepository(db: Db) {
         flaggedCount: r.flagged,
         totalSize: r.size,
         firstReceivedAt: r.first,
-        lastReceivedAt: r.last
+        lastReceivedAt: r.last,
+        keepDays: r.keep_days
       }))
     }
   }
 
   const apply = db.transaction((entries: DecisionRecord[]): DecisionRecord[] => {
     const previous: DecisionRecord[] = []
-    for (const { senderKey, decision } of entries) {
+    for (const { senderKey, decision, keepDays } of entries) {
       const before = getDecision.get(senderKey)
-      if (before === undefined || before === decision) continue
-      previous.push({ senderKey, decision: before })
-      setDecision.run({ senderKey, decision })
+      if (!before || (before.decision === decision && before.keepDays === keepDays)) continue
+      previous.push({ senderKey, ...before })
+      setDecision.run({ senderKey, decision, keepDays })
     }
     return previous
   })
@@ -119,12 +122,24 @@ export function createCleanupRepository(db: Db) {
     list,
     totals: (): CleanupTotal[] => totalsStmt.all(),
 
+    /** What a timed decision of this many days would already cover in one group. */
+    age(q: CleanupAgeQuery, now = Date.now()): CleanupAge {
+      const cutoff = new Date(now - q.days * 86_400_000).toISOString()
+      return db
+        .prepare<unknown[], CleanupAge>(
+          `SELECT COUNT(*) AS messageCount, COALESCE(SUM(m.size), 0) AS totalSize FROM messages m
+           WHERE ${CLEANUP_SCOPE} AND m.received_at < ?
+             AND m.sender_key IN (SELECT sender_key FROM senders WHERE ${groupColumn(q.groupBy)} = ? AND decision IS ?)`
+        )
+        .get(cutoff, q.key, q.show === 'undecided' ? null : q.show)!
+    },
+
     /**
      * Decide for one group, or with `key` null for every group the filter matches. Only senders
      * currently in the list being shown are touched, so a decision made elsewhere is never
      * overwritten. Returns the earlier decisions, which `restore` accepts.
      */
-    decide(filter: CleanupFilter, key: string | null, decision: CleanupDecision | null): DecisionRecord[] {
+    decide(filter: CleanupFilter, key: string | null, decision: CleanupDecision | null, keepDays: number | null = null): DecisionRecord[] {
       // One group is chosen by its key alone: the search may match only some of its addresses.
       const f = key === null ? filter : { ...filter, search: '', preset: 'all' as const }
       const { from, group, column, params } = matching(f)
@@ -137,7 +152,7 @@ export function createCleanupRepository(db: Db) {
         )
         .pluck()
         .all(...(key === null ? [...params, ...params] : [...params, key]))
-      return apply(senderKeys.map((senderKey) => ({ senderKey, decision })))
+      return apply(senderKeys.map((senderKey) => ({ senderKey, decision, keepDays })))
     },
 
     restore: (entries: DecisionRecord[]): void => void apply(entries)

@@ -4,11 +4,12 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupPage, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
   accountTestSchema,
+  cleanupAgeSchema,
   cleanupDecideSchema,
   cleanupQuerySchema,
   cleanupRestoreSchema,
@@ -56,6 +57,7 @@ export const ipcContract = {
   'senders:list': def<Page<SenderRow>>()(senderQuerySchema),
   'cleanup:list': def<CleanupPage>()(cleanupQuerySchema),
   'cleanup:totals': def<CleanupTotal[]>()(none),
+  'cleanup:age': def<CleanupAge>()(cleanupAgeSchema),
   /** Records decisions locally; no email is touched. Returns the earlier ones, for undo. */
   'cleanup:decide': def<DecisionRecord[]>()(cleanupDecideSchema),
   'cleanup:restore': def<void>()(cleanupRestoreSchema)

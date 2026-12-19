@@ -32,7 +32,8 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'senders:list': (query) => repos.messages.senders(query),
     'cleanup:list': (query) => repos.cleanup.list(query),
     'cleanup:totals': () => repos.cleanup.totals(),
-    'cleanup:decide': ({ filter, key, decision }) => repos.cleanup.decide(filter, key, decision),
+    'cleanup:age': (query) => repos.cleanup.age(query),
+    'cleanup:decide': ({ filter, key, decision, keepDays }) => repos.cleanup.decide(filter, key, decision, keepDays),
     'cleanup:restore': (entries) => repos.cleanup.restore(entries)
   }
 }

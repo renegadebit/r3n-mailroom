@@ -56,7 +56,7 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
             <tr><td><kbd class="kbd kbd-sm">Alt</kbd> + <kbd class="kbd kbd-sm">1…7</kbd></td><td>Go to a section</td></tr>
             <tr><td><kbd class="kbd kbd-sm">Ctrl</kbd> + <kbd class="kbd kbd-sm">B</kbd></td><td>Show or hide the sidebar</td></tr>
             <tr><td><kbd class="kbd kbd-sm">Ctrl</kbd> + <kbd class="kbd kbd-sm">F</kbd></td><td>Search the Inbox</td></tr>
-            <tr><td><kbd class="kbd kbd-sm">K</kbd> <kbd class="kbd kbd-sm">P</kbd> <kbd class="kbd kbd-sm">A</kbd> <kbd class="kbd kbd-sm">B</kbd></td><td>Cleanup Queue: keep, protect, archive or bin</td></tr>
+            <tr><td><kbd class="kbd kbd-sm">K</kbd> <kbd class="kbd kbd-sm">D</kbd> <kbd class="kbd kbd-sm">P</kbd> <kbd class="kbd kbd-sm">A</kbd> <kbd class="kbd kbd-sm">B</kbd></td><td>Cleanup Queue: keep, keep for some days, protect, archive or bin</td></tr>
             <tr><td><kbd class="kbd kbd-sm">Ctrl</kbd> + <kbd class="kbd kbd-sm">Z</kbd></td><td>Cleanup Queue: undo</td></tr>
           </tbody>
         </table>

@@ -130,7 +130,7 @@ export interface SyncStatus {
   error: string | null
 }
 
-export const CLEANUP_DECISIONS = ['keep', 'protect', 'archive', 'trash'] as const
+export const CLEANUP_DECISIONS = ['keep', 'expire', 'protect', 'archive', 'trash'] as const
 export type CleanupDecision = (typeof CLEANUP_DECISIONS)[number]
 
 /** A sender, or all senders of one organisation, in the Cleanup Queue. */
@@ -145,6 +145,14 @@ export interface CleanupGroup {
   totalSize: number
   firstReceivedAt: string
   lastReceivedAt: string
+  /** For `expire`: days to keep email, or null when the group's senders differ. */
+  keepDays: number | null
+}
+
+/** How much of a group's email is older than a number of days. */
+export interface CleanupAge {
+  messageCount: number
+  totalSize: number
 }
 
 export interface CleanupPage extends Page<CleanupGroup> {
@@ -163,6 +171,8 @@ export interface CleanupTotal {
 export interface DecisionRecord {
   senderKey: string
   decision: CleanupDecision | null
+  /** Set only for `expire`. */
+  keepDays: number | null
 }
 
 export interface DashboardSummary {

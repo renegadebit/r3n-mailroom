@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import type { CleanupDecision, CleanupGroup, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
+import type { CleanupAge, CleanupDecision, CleanupGroup, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
 import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import MessageTable from '../components/MessageTable.vue'
@@ -16,12 +16,16 @@ type Show = 'undecided' | CleanupDecision
 
 const DECISIONS: { value: CleanupDecision; label: string; key: string; hint: string }[] = [
   { value: 'keep', label: 'Keep', key: 'K', hint: 'Leave their email alone' },
+  { value: 'expire', label: 'Keep for a time', key: 'D', hint: 'Keep new email for the chosen number of days, then bin it' },
   { value: 'protect', label: 'Protect', key: 'P', hint: 'Keep, and never include this sender in a cleanup' },
   { value: 'archive', label: 'Archive', key: 'A', hint: 'Take their email out of the inbox but keep it' },
   { value: 'trash', label: 'Bin', key: 'B', hint: 'Move their email to the bin' }
 ]
 const TABS: { value: Show; label: string }[] = [{ value: 'undecided', label: 'To review' }, ...DECISIONS]
-const labelOf = (d: CleanupDecision) => DECISIONS.find((x) => x.value === d)!.label
+const DAY_CHOICES = [3, 7, 14, 30, 60, 90, 180, 365]
+/** How long "Keep for a time" keeps email. Stays as chosen while working through the list. */
+const days = ref(30)
+const labelOf = (d: CleanupDecision) => (d === 'expire' ? `Keep ${days.value} days` : DECISIONS.find((x) => x.value === d)!.label)
 const plural = (n: number, word: string) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`
 
 const accounts = useAccountsStore()
@@ -39,6 +43,27 @@ const totals = ref<CleanupTotal[]>([])
 const index = ref(0)
 const current = computed<CleanupGroup | null>(() => page.value?.rows[index.value] ?? null)
 const messageFilters = computed(() => ({ accountId: null, folderId: null, cleanup: { show: options.show, groupBy: options.groupBy, key: current.value?.key ?? '' } }))
+const isCurrent = (d: CleanupDecision) => d === options.show && (d !== 'expire' || current.value?.keepDays === days.value)
+
+/** How much of the current sender's email is already past the chosen number of days. */
+const age = ref<CleanupAge | null>(null)
+watch([() => current.value?.key, () => current.value?.messageCount, days], async () => {
+  age.value = null
+  const key = current.value?.key
+  if (key === undefined) return
+  const asked = days.value
+  try {
+    const found = await call('cleanup:age', { show: options.show, groupBy: options.groupBy, key, days: asked })
+    if (current.value?.key === key && days.value === asked) age.value = found
+  } catch (err) {
+    notify.error(err)
+  }
+})
+// Among timed senders, start from what was chosen for each.
+watch(() => (options.show === 'expire' ? current.value?.keepDays : null), (chosen) => {
+  if (chosen) days.value = chosen
+})
+
 const totalFor = (show: Show) => totals.value.find((t) => t.decision === (show === 'undecided' ? null : show))
 
 const searchBox = ref<HTMLInputElement>()
@@ -98,19 +123,23 @@ function record(label: string, request: Promise<DecisionRecord[]>) {
 /** Decide for the current group. It leaves the list at once, so the next is ready for the next key. */
 function decide(decision: CleanupDecision | null) {
   const group = current.value
-  if (!group || !page.value || decision === options.show) return
+  if (!group || !page.value || (decision && isCurrent(decision))) return
   if (decision === null && options.show === 'undecided') return
   latest++ // a list requested before this decision would bring the group back
-  page.value = { ...page.value, total: page.value.total - 1, rows: page.value.rows.filter((g) => g.key !== group.key) }
+  const keepDays = decision === 'expire' ? days.value : null
+  if (decision === options.show) {
+    // Only the number of days changes, so the group stays where it is.
+    page.value = { ...page.value, rows: page.value.rows.map((g) => (g.key === group.key ? { ...g, keepDays } : g)) }
+  } else page.value = { ...page.value, total: page.value.total - 1, rows: page.value.rows.filter((g) => g.key !== group.key) }
   index.value = Math.max(0, Math.min(index.value, page.value.rows.length - 1))
   const label = `${decision ? labelOf(decision) : 'Return to review'}: ${group.name || group.key || '(no sender)'}`
-  record(label, call('cleanup:decide', { filter: { ...filter.value }, key: group.key, decision }))
+  record(label, call('cleanup:decide', { filter: { ...filter.value }, key: group.key, decision, keepDays }))
 }
 
 function decideAll(decision: CleanupDecision) {
   const count = page.value?.matching.senderCount ?? 0
   bulkDialog.value?.close()
-  record(`${labelOf(decision)}: ${plural(count, 'sender')}`, call('cleanup:decide', { filter: { ...filter.value }, key: null, decision }))
+  record(`${labelOf(decision)}: ${plural(count, 'sender')}`, call('cleanup:decide', { filter: { ...filter.value }, key: null, decision, keepDays: decision === 'expire' ? days.value : null }))
 }
 
 async function undo() {
@@ -126,6 +155,11 @@ async function undo() {
     notify.error(err)
   }
   await load()
+}
+
+/** Give the keyboard back to the shortcuts once something has been picked from a dropdown. */
+function releaseSelect(e: Event) {
+  if (e.target instanceof HTMLSelectElement) e.target.blur()
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -156,7 +190,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" @change="releaseSelect">
     <div class="panel page-toolbar flex-row flex-wrap py-2">
       <div class="segmented" role="group" aria-label="Which senders to show">
         <button
@@ -215,6 +249,7 @@ onBeforeUnmount(() => {
                   </span>
                   <span class="flex gap-3 text-xs text-base-content/60">
                     <span class="flex-1 truncate">{{ g.senderCount > 1 ? `${formatCount(g.senderCount)} addresses` : g.key }}</span>
+                    <span v-if="options.show === 'expire'" class="whitespace-nowrap">{{ g.keepDays ? `${g.keepDays} days` : 'mixed' }}</span>
                     <span class="whitespace-nowrap tabular-nums">{{ formatSize(g.totalSize) }}</span>
                   </span>
                 </span>
@@ -241,12 +276,20 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div class="mt-3 flex flex-wrap gap-1.5">
-              <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :data-decision="d.value" :disabled="d.value === options.show" :title="d.hint" @click="decide(d.value)">
-                {{ d.label }} <kbd class="kbd kbd-xs">{{ d.key }}</kbd>
+              <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :data-decision="d.value" :disabled="isCurrent(d.value)" :title="d.hint" @click="decide(d.value)">
+                {{ labelOf(d.value) }} <kbd class="kbd kbd-xs">{{ d.key }}</kbd>
               </button>
               <button v-if="options.show !== 'undecided'" class="btn btn-ghost btn-sm" @click="decide(null)">Return to review <kbd class="kbd kbd-xs">R</kbd></button>
               <button v-else class="btn btn-ghost btn-sm" :disabled="index >= page.rows.length - 1" @click="move(1)">Skip <kbd class="kbd kbd-xs">↓</kbd></button>
             </div>
+            <p class="mt-2 flex items-center gap-2 text-[13px] text-base-content/70">
+              <label class="flex items-center gap-2">Keep for a time means
+                <select v-model.number="days" class="select select-xs w-24" aria-label="Days to keep">
+                  <option v-for="n in DAY_CHOICES" :key="n" :value="n">{{ n }} days</option>
+                </select>
+              </label>
+              <span v-if="age" class="tabular-nums" data-age>{{ age.messageCount ? `${formatCount(age.messageCount)} of ${formatCount(current.messageCount)} are already older (${formatSize(age.totalSize)})` : 'None are older yet' }}</span>
+            </p>
           </div>
           <MessageTable class="min-h-0 flex-1" :filters="messageFilters" :hide-sender="current.senderCount === 1" />
         </template>
@@ -254,14 +297,14 @@ onBeforeUnmount(() => {
     </div>
 
     <dialog ref="bulkDialog" class="modal">
-      <div v-if="page" class="modal-box max-w-lg text-sm">
+      <div v-if="page" class="modal-box max-w-xl text-sm">
         <h3 class="text-base font-semibold">Decide for {{ plural(page.matching.senderCount, 'sender') }}</h3>
         <p class="mt-2">This covers every sender matching the current filter: {{ plural(page.matching.messageCount, 'message') }}, {{ formatSize(page.matching.totalSize) }}.</p>
         <p v-if="page.matching.flaggedCount" class="alert alert-warning alert-soft mt-3 py-2">{{ plural(page.matching.flaggedCount, 'message') }} among them {{ page.matching.flaggedCount === 1 ? 'is' : 'are' }} flagged as important.</p>
         <p class="mt-2 text-base-content/70">Senders you have already decided on are not affected. You can undo this.</p>
         <div class="modal-action">
           <button class="btn btn-ghost btn-sm mr-auto" @click="bulkDialog?.close()">Cancel</button>
-          <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :title="d.hint" @click="decideAll(d.value)">{{ d.label }}</button>
+          <button v-for="d in DECISIONS" :key="d.value" class="btn btn-sm" :title="d.hint" @click="decideAll(d.value)">{{ labelOf(d.value) }}</button>
         </div>
       </div>
     </dialog>

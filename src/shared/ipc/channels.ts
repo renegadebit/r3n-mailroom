@@ -25,6 +25,7 @@ export const IPC_CHANNELS = [
   'senders:list',
   'cleanup:list',
   'cleanup:totals',
+  'cleanup:age',
   'cleanup:decide',
   'cleanup:restore'
 ] as const

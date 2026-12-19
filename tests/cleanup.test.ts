@@ -32,9 +32,9 @@ async function setup() {
   const { cleanup } = t.repos
   const list = (q = {}) => cleanup.list(cleanupQuerySchema.parse(q))
   const keys = (q = {}) => list(q).rows.map((r) => r.key)
-  const decide = (key: string | null, decision: CleanupDecision | null, filter = {}) => {
-    const input = cleanupDecideSchema.parse({ filter, key, decision })
-    return cleanup.decide(input.filter, input.key, input.decision)
+  const decide = (key: string | null, decision: CleanupDecision | null, filter = {}, keepDays: number | null = null) => {
+    const input = cleanupDecideSchema.parse({ filter, key, decision, keepDays })
+    return cleanup.decide(input.filter, input.key, input.decision, input.keepDays)
   }
   return { ...t, accountId: id, add, cleanup, list, keys, decide }
 }
@@ -71,7 +71,7 @@ describe('cleanup queue', () => {
   it('moves a sender between lists, and undo puts it back', async () => {
     const t = await setup()
     const previous = t.decide('ann@gmail.com', 'protect')
-    expect(previous).toEqual([{ senderKey: 'ann@gmail.com', decision: null }])
+    expect(previous).toEqual([{ senderKey: 'ann@gmail.com', decision: null, keepDays: null }])
     expect(t.keys()).not.toContain('ann@gmail.com')
     expect(t.keys({ show: 'protect' })).toEqual(['ann@gmail.com'])
     expect(t.cleanup.totals()).toContainEqual({ decision: 'protect', senderCount: 1, messageCount: 3, totalSize: 270_000 })
@@ -82,7 +82,7 @@ describe('cleanup queue', () => {
   it('never overwrites an earlier decision from the review list', async () => {
     const t = await setup()
     t.decide('help@shop.co.uk', 'protect')
-    expect(t.decide('shop.co.uk', 'trash', { groupBy: 'domain' })).toEqual([{ senderKey: 'offers@mail.shop.co.uk', decision: null }])
+    expect(t.decide('shop.co.uk', 'trash', { groupBy: 'domain' })).toEqual([{ senderKey: 'offers@mail.shop.co.uk', decision: null, keepDays: null }])
     t.decide(null, 'trash')
     expect(t.keys({ show: 'protect' })).toEqual(['help@shop.co.uk'])
     expect(t.keys()).toEqual([])
@@ -105,6 +105,30 @@ describe('cleanup queue', () => {
         expect(t.repos.messages.query(query).total, row.key).toBe(row.messageCount)
       }
     }
+  })
+
+  it('keeps a sender for a number of days, which can be changed and undone', async () => {
+    const t = await setup()
+    t.decide('bob@gmail.com', 'expire', {}, 30)
+    expect(t.list({ show: 'expire' }).rows).toMatchObject([{ key: 'bob@gmail.com', keepDays: 30 }])
+    const previous = t.decide('bob@gmail.com', 'expire', { show: 'expire' }, 7)
+    expect(previous).toEqual([{ senderKey: 'bob@gmail.com', decision: 'expire', keepDays: 30 }])
+    expect(t.list({ show: 'expire' }).rows[0]!.keepDays).toBe(7)
+    t.cleanup.restore(previous)
+    expect(t.list({ show: 'expire' }).rows[0]!.keepDays).toBe(30)
+    t.decide('bob@gmail.com', 'keep', { show: 'expire' })
+    expect(t.list({ show: 'keep' }).rows[0]!.keepDays).toBeNull()
+    expect(() => t.decide('ann@gmail.com', 'expire')).toThrow()
+    expect(() => t.decide('ann@gmail.com', 'trash', {}, 30)).toThrow()
+  })
+
+  it('counts the messages already past a number of days', async () => {
+    const t = await setup()
+    const now = Date.parse('2026-06-30T00:00:00.000Z')
+    t.add('INBOX', [...from('news@paper.example', 1, { receivedAt: '2026-06-29T00:00:00.000Z', size: 10 }), ...from('news@paper.example', 2, { receivedAt: '2026-05-01T00:00:00.000Z', size: 10 })])
+    const age = (days: number) => t.cleanup.age({ show: 'undecided', groupBy: 'sender', key: 'news@paper.example', days }, now)
+    expect(age(30)).toEqual({ messageCount: 2, totalSize: 20 })
+    expect(age(90)).toEqual({ messageCount: 0, totalSize: 0 })
   })
 
   it('applies to later messages, and survives removing the account', async () => {
@@ -134,6 +158,17 @@ describe('upgrading a Stage 1 database', () => {
     expect(db.prepare(`SELECT sender_key, organisation, decision FROM senders ORDER BY sender_key`).all()).toEqual([
       { sender_key: '', organisation: '', decision: null },
       { sender_key: 'a@mail.shop.co.uk', organisation: 'shop.co.uk', decision: null }
+    ])
+  })
+
+  it('keeps decisions made before timed ones existed', () => {
+    const db = new Database(':memory:')
+    runMigrations(db, MIGRATIONS.slice(0, 3))
+    db.exec(`INSERT INTO senders VALUES ('a@x.example', 'x.example', 'trash', '2026-12-19T00:00:00.000Z'), ('b@x.example', 'x.example', NULL, NULL)`)
+    runMigrations(db)
+    expect(db.prepare(`SELECT sender_key, decision, keep_days, decided_at FROM senders ORDER BY sender_key`).all()).toEqual([
+      { sender_key: 'a@x.example', decision: 'trash', keep_days: null, decided_at: '2026-12-19T00:00:00.000Z' },
+      { sender_key: 'b@x.example', decision: null, keep_days: null, decided_at: null }
     ])
   })
 })
