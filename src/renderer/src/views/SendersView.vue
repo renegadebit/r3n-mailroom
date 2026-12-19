@@ -103,7 +103,7 @@ const select = (s: SenderRow) => (selected.value = { senderKey: s.senderKey, lab
         <div class="flex-1" />
         <button class="btn btn-ghost btn-xs btn-square" title="Close messages" aria-label="Close messages" @click="selected = null"><AppIcon name="close" :size="14" /></button>
       </div>
-      <MessageTable class="min-h-0 flex-1" :filters="messageFilters" />
+      <MessageTable class="min-h-0 flex-1" :filters="messageFilters" hide-sender />
     </section>
   </div>
 </template>

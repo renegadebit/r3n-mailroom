@@ -4,11 +4,14 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, ConnectionTestResult, DashboardSummary, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupPage, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
   accountTestSchema,
+  cleanupDecideSchema,
+  cleanupQuerySchema,
+  cleanupRestoreSchema,
   folderIdSchema,
   idInputSchema,
   messageQuerySchema,
@@ -50,7 +53,12 @@ export const ipcContract = {
   'sync:cancel': def<void>()(folderIdSchema),
   'sync:status': def<SyncStatus[]>()(none),
   'messages:list': def<Page<MessageRow>>()(messageQuerySchema),
-  'senders:list': def<Page<SenderRow>>()(senderQuerySchema)
+  'senders:list': def<Page<SenderRow>>()(senderQuerySchema),
+  'cleanup:list': def<CleanupPage>()(cleanupQuerySchema),
+  'cleanup:totals': def<CleanupTotal[]>()(none),
+  /** Records decisions locally; no email is touched. Returns the earlier ones, for undo. */
+  'cleanup:decide': def<DecisionRecord[]>()(cleanupDecideSchema),
+  'cleanup:restore': def<void>()(cleanupRestoreSchema)
 } satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
 
 export type IpcContract = typeof ipcContract

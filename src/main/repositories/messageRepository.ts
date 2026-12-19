@@ -1,6 +1,7 @@
 import type { MessageRow, Page, Recipient, SenderRow } from '@shared/domain'
 import type { MessageQuery, MessageSort, SenderQuery, SenderSort } from '@shared/schemas'
 import type { Db } from '../db/connection'
+import { CLEANUP_SCOPE, groupColumn } from './cleanupRepository'
 
 interface MessageDbRow {
   id: number
@@ -78,7 +79,7 @@ export function createMessageRepository(db: Db) {
 
   function scope(q: { accountId: number | null; folderId: number | null }) {
     const where: string[] = []
-    const params: (string | number)[] = []
+    const params: (string | number | null)[] = []
     if (q.accountId !== null) {
       where.push('m.account_id = ?')
       params.push(q.accountId)
@@ -96,6 +97,10 @@ export function createMessageRepository(db: Db) {
     if (q.senderKey !== null) {
       where.push('m.sender_key = ?')
       params.push(q.senderKey)
+    }
+    if (q.cleanup) {
+      where.push(CLEANUP_SCOPE, `m.sender_key IN (SELECT sender_key FROM senders WHERE ${groupColumn(q.cleanup.groupBy)} = ? AND decision IS ?)`)
+      params.push(q.cleanup.key, q.cleanup.show === 'undecided' ? null : q.cleanup.show)
     }
     if (q.unreadOnly) where.push('m.is_read = 0')
     // Every word must appear somewhere. Full-text search can replace this later.

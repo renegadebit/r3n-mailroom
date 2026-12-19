@@ -154,7 +154,7 @@ async function remove() {
       <div class="modal-box max-w-md">
         <h3 class="font-semibold">Remove {{ selected?.name }}?</h3>
         <p class="mt-2 text-sm">
-          This deletes the account's settings, its saved password and its stored message list from this computer. Your email stays on the server, unchanged.
+          This deletes the account's settings, its saved password and its stored message list from this computer. Cleanup Queue decisions are kept. Your email stays on the server, unchanged.
         </p>
         <div class="modal-action">
           <button class="btn btn-sm" :disabled="removing" @click="removeDialog?.close()">Cancel</button>

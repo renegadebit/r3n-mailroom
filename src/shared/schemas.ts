@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CONNECTION_SECURITY, PAGE_SIZES } from './domain'
+import { CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
 
 const id = z.number().int().positive()
 // eslint-disable-next-line no-control-regex
@@ -48,6 +48,33 @@ const paging = {
   folderId: id.nullable().default(null)
 }
 
+const senderKey = z.string().max(320)
+const cleanupList = {
+  /** Which list: senders still to review, or those with one decision. */
+  show: z.enum(['undecided', ...CLEANUP_DECISIONS]).default('undecided'),
+  groupBy: z.enum(['sender', 'domain']).default('sender')
+}
+const cleanupFilterSchema = z
+  .object({ ...cleanupList, preset: z.enum(['all', 'few', 'unread']).default('all'), search: z.string().trim().max(200).default('') })
+  .strict()
+
+export const cleanupQuerySchema = cleanupFilterSchema
+  .extend({ sort: z.enum(['count', 'size', 'recent']).default('count'), limit: z.number().int().min(1).max(500).default(200) })
+  .strict()
+
+export const cleanupDecideSchema = z
+  .object({
+    filter: cleanupFilterSchema,
+    /** One group, or null for every group the filter matches. */
+    key: senderKey.nullable(),
+    decision: z.enum(CLEANUP_DECISIONS).nullable()
+  })
+  .strict()
+
+export const cleanupRestoreSchema = z
+  .array(z.object({ senderKey, decision: z.enum(CLEANUP_DECISIONS).nullable() }).strict())
+  .max(200_000)
+
 export const MESSAGE_SORTS = ['sender', 'subject', 'received', 'account', 'folder', 'size'] as const
 export type MessageSort = (typeof MESSAGE_SORTS)[number]
 
@@ -56,7 +83,9 @@ export const messageQuerySchema = z
     ...paging,
     sort: z.enum(MESSAGE_SORTS).default('received'),
     /** Exact sender group; '' selects messages with no sender address. */
-    senderKey: z.string().max(320).nullable().default(null),
+    senderKey: senderKey.nullable().default(null),
+    /** The messages behind one group of the Cleanup Queue. */
+    cleanup: z.object({ ...cleanupList, key: senderKey }).strict().nullable().default(null),
     unreadOnly: z.boolean().default(false)
   })
   .strict()
@@ -66,6 +95,8 @@ export type SenderSort = (typeof SENDER_SORTS)[number]
 
 export const senderQuerySchema = z.object({ ...paging, sort: z.enum(SENDER_SORTS).default('count') }).strict()
 
+export type CleanupFilter = z.output<typeof cleanupFilterSchema>
+export type CleanupQuery = z.output<typeof cleanupQuerySchema>
 export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>
 export type AccountSaveInput = z.output<typeof accountSaveSchema>
 export type AccountTestInput = z.output<typeof accountTestSchema>

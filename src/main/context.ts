@@ -2,6 +2,7 @@ import type { SyncStatus } from '@shared/domain'
 import type { Db } from './db/connection'
 import type { MailEngine } from './engine/types'
 import { createAccountRepository } from './repositories/accountRepository'
+import { createCleanupRepository } from './repositories/cleanupRepository'
 import { createDashboardRepository } from './repositories/dashboardRepository'
 import { createFolderRepository } from './repositories/folderRepository'
 import { createMessageRepository } from './repositories/messageRepository'
@@ -32,7 +33,8 @@ export function createAppContext(db: Db, options: ContextOptions) {
     repos: {
       settings: createSettingsRepository(db),
       messages: createMessageRepository(db),
-      dashboard: createDashboardRepository(db)
+      dashboard: createDashboardRepository(db),
+      cleanup: createCleanupRepository(db)
     },
     services: {
       sync,

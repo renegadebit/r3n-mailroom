@@ -130,6 +130,41 @@ export interface SyncStatus {
   error: string | null
 }
 
+export const CLEANUP_DECISIONS = ['keep', 'protect', 'archive', 'trash'] as const
+export type CleanupDecision = (typeof CLEANUP_DECISIONS)[number]
+
+/** A sender, or all senders of one organisation, in the Cleanup Queue. */
+export interface CleanupGroup {
+  /** Sender address or domain, depending on the grouping. */
+  key: string
+  name: string
+  senderCount: number
+  messageCount: number
+  unreadCount: number
+  flaggedCount: number
+  totalSize: number
+  firstReceivedAt: string
+  lastReceivedAt: string
+}
+
+export interface CleanupPage extends Page<CleanupGroup> {
+  /** Everything the filter matches, including groups beyond this page. */
+  matching: { senderCount: number; messageCount: number; flaggedCount: number; totalSize: number }
+}
+
+export interface CleanupTotal {
+  /** Null for senders still to be reviewed. */
+  decision: CleanupDecision | null
+  senderCount: number
+  messageCount: number
+  totalSize: number
+}
+
+export interface DecisionRecord {
+  senderKey: string
+  decision: CleanupDecision | null
+}
+
 export interface DashboardSummary {
   messageCount: number
   unreadCount: number

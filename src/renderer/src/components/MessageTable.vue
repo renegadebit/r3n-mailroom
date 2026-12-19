@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { MessageRow } from '@shared/domain'
+import type { CleanupDecision, MessageRow } from '@shared/domain'
 import type { MessageSort } from '@shared/schemas'
 import { call } from '../api'
 import { usePagedQuery } from '../composables/usePagedQuery'
 import { useVirtualRows } from '../composables/useVirtualRows'
+import { useAccountsStore } from '../stores/accounts'
 import { useAppStore } from '../stores/app'
 import { formatDateTime, formatSize } from '../utils/format'
 import AppIcon from './AppIcon.vue'
@@ -12,10 +13,16 @@ import SortHeader from './SortHeader.vue'
 import TablePager from './TablePager.vue'
 
 const props = defineProps<{
-  filters: { accountId: number | null; folderId: number | null; senderKey?: string | null; search?: string; unreadOnly?: boolean }
+  filters: { accountId: number | null; folderId: number | null; senderKey?: string | null; search?: string; unreadOnly?: boolean; cleanup?: { show: 'undecided' | CleanupDecision; groupBy: 'sender' | 'domain'; key: string } }
+  /** For lists that only hold one sender. */
+  hideSender?: boolean
 }>()
 
 const app = useAppStore()
+const accounts = useAccountsStore()
+/** With a single account the column would repeat one name on every row. */
+const showAccount = computed(() => accounts.accounts.length > 1)
+const columns = computed(() => 5 + Number(!props.hideSender) + Number(showAccount.value))
 const query = usePagedQuery<MessageRow, MessageSort>({
   fetch: (request) => call('messages:list', { ...props.filters, ...request }),
   filters: () => props.filters,
@@ -45,24 +52,24 @@ const addressee = (m: MessageRow) => m.recipients.map((r) => `${r.kind === 'to' 
         <thead>
           <tr>
             <th class="w-8"><span class="sr-only">Read status</span></th>
-            <SortHeader class="w-56" :state="query.ariaSort('sender')" @sort="query.sortOn('sender')">Sender</SortHeader>
+            <SortHeader v-if="!hideSender" class="w-56" :state="query.ariaSort('sender')" @sort="query.sortOn('sender')">Sender</SortHeader>
             <SortHeader :state="query.ariaSort('subject')" @sort="query.sortOn('subject')">Subject</SortHeader>
             <SortHeader class="w-40" :state="query.ariaSort('received')" @sort="query.sortOn('received')">Received</SortHeader>
-            <SortHeader class="w-32" :state="query.ariaSort('account')" @sort="query.sortOn('account')">Account</SortHeader>
+            <SortHeader v-if="showAccount" class="w-32" :state="query.ariaSort('account')" @sort="query.sortOn('account')">Account</SortHeader>
             <SortHeader class="w-32" :state="query.ariaSort('folder')" @sort="query.sortOn('folder')">Folder</SortHeader>
             <SortHeader class="w-24" right :state="query.ariaSort('size')" @sort="query.sortOn('size')">Size</SortHeader>
           </tr>
         </thead>
         <tbody ref="body">
-          <tr v-if="virt.topPad.value" aria-hidden="true"><td colspan="7" class="border-0 p-0" :style="{ height: `${virt.topPad.value}px` }" /></tr>
+          <tr v-if="virt.topPad.value" aria-hidden="true"><td :colspan="columns" class="border-0 p-0" :style="{ height: `${virt.topPad.value}px` }" /></tr>
           <tr v-if="query.loaded.value && !query.rows.value.length">
-            <td colspan="7" class="py-8 text-center text-base-content/60"><slot name="empty">No messages match.</slot></td>
+            <td :colspan="columns" class="py-8 text-center text-base-content/60"><slot name="empty">No messages match.</slot></td>
           </tr>
           <tr v-for="m in visible" :key="m.id" data-row class="hover:bg-base-200" :class="m.isRead ? 'text-base-content/75' : 'font-semibold'">
             <td>
               <span v-if="!m.isRead" class="block size-2 rounded-full bg-primary" title="Unread"><span class="sr-only">Unread</span></span>
             </td>
-            <td class="truncate" :title="m.senderAddress">{{ m.senderName || m.senderAddress || '(no sender)' }}</td>
+            <td v-if="!hideSender" class="truncate" :title="m.senderAddress">{{ m.senderName || m.senderAddress || '(no sender)' }}</td>
             <td :title="`${m.subject}\n${addressee(m)}`">
               <div class="flex items-center gap-1.5">
                 <span class="truncate" :class="{ 'italic text-base-content/60': !m.subject }">{{ m.subject || '(no subject)' }}</span>
@@ -73,11 +80,11 @@ const addressee = (m: MessageRow) => m.recipients.map((r) => `${r.kind === 'to' 
               </div>
             </td>
             <td class="whitespace-nowrap tabular-nums" :title="m.sentAt ? `Sent ${formatDateTime(m.sentAt)}` : undefined">{{ formatDateTime(m.receivedAt) }}</td>
-            <td class="truncate font-normal" :title="m.accountName">{{ m.accountName }}</td>
+            <td v-if="showAccount" class="truncate font-normal" :title="m.accountName">{{ m.accountName }}</td>
             <td class="truncate font-normal" :title="m.folderPath">{{ m.folderPath }}</td>
             <td class="num font-normal">{{ formatSize(m.size) }}</td>
           </tr>
-          <tr v-if="virt.bottomPad.value" aria-hidden="true"><td colspan="7" class="border-0 p-0" :style="{ height: `${virt.bottomPad.value}px` }" /></tr>
+          <tr v-if="virt.bottomPad.value" aria-hidden="true"><td :colspan="columns" class="border-0 p-0" :style="{ height: `${virt.bottomPad.value}px` }" /></tr>
         </tbody>
       </table>
     </div>

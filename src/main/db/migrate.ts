@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3'
 import { migration001 } from './migrations/001_initial_schema'
 import { migration002 } from './migrations/002_message_copies'
+import { migration003 } from './migrations/003_sender_decisions'
 
 export interface Migration {
   version: number
@@ -10,7 +11,7 @@ export interface Migration {
 }
 
 /** Ordered list of all migrations. Append only: never edit a released migration. */
-export const MIGRATIONS: readonly Migration[] = [migration001, migration002]
+export const MIGRATIONS: readonly Migration[] = [migration001, migration002, migration003]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0
 

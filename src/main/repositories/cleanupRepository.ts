@@ -1,0 +1,145 @@
+import type { CleanupDecision, CleanupPage, CleanupTotal, DecisionRecord } from '@shared/domain'
+import type { CleanupFilter, CleanupQuery } from '@shared/schemas'
+import type { Db } from '../db/connection'
+
+/**
+ * Messages the queue is about: each once, received rather than sent, and not already in the
+ * bin or spam. `m` is the messages table. Shared with the message list so both always agree.
+ */
+export const CLEANUP_SCOPE = `m.is_primary = 1
+  AND m.folder_id NOT IN (SELECT id FROM folders WHERE special_use IN ('\\Sent', '\\Drafts', '\\Trash', '\\Junk'))
+  AND m.sender_key NOT IN (SELECT LOWER(email) FROM accounts)`
+
+export const groupColumn = (groupBy: CleanupFilter['groupBy']) => (groupBy === 'domain' ? 'organisation' : 'sender_key')
+
+const ORDER: Record<CleanupQuery['sort'], string> = { count: 'messages DESC', size: 'size DESC', recent: 'last DESC' }
+const PRESET: Record<CleanupFilter['preset'], string> = {
+  all: '',
+  few: 'HAVING SUM(s.messages) < 5',
+  unread: 'HAVING SUM(s.unread) = SUM(s.messages)'
+}
+
+interface GroupRow {
+  key: string
+  sample: string
+  senders: number
+  messages: number
+  unread: number
+  flagged: number
+  size: number
+  first: string
+  last: string
+  total: number
+  all_senders: number
+  all_messages: number
+  all_flagged: number
+  all_size: number
+}
+
+export function createCleanupRepository(db: Db) {
+  const perSender = `SELECT m.sender_key, COUNT(*) AS messages, SUM(m.is_read = 0) AS unread, SUM(m.is_flagged) AS flagged,
+      SUM(m.size) AS size, MIN(m.received_at) AS first, MAX(m.received_at) AS last
+    FROM messages m WHERE ${CLEANUP_SCOPE} GROUP BY m.sender_key`
+
+  const latestName = db
+    .prepare<[string], string>(`SELECT sender_name FROM messages WHERE sender_key = ? AND sender_name <> '' ORDER BY received_at DESC LIMIT 1`)
+    .pluck()
+  const totalsStmt = db.prepare<[], CleanupTotal>(
+    `WITH s AS (${perSender})
+     SELECT x.decision, COUNT(*) AS senderCount, SUM(s.messages) AS messageCount, SUM(s.size) AS totalSize
+     FROM s JOIN senders x ON x.sender_key = s.sender_key GROUP BY x.decision`
+  )
+  const getDecision = db.prepare<[string], CleanupDecision | null>(`SELECT decision FROM senders WHERE sender_key = ?`).pluck()
+  const setDecision = db.prepare(
+    `UPDATE senders SET decision = @decision, decided_at = CASE WHEN @decision IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
+     WHERE sender_key = @senderKey`
+  )
+
+  /** Everything up to and including the choice of groups; callers add what to select. */
+  function matching(f: CleanupFilter) {
+    const where = ['x.decision IS ?']
+    const params: unknown[] = [f.show === 'undecided' ? null : f.show]
+    if (f.search) {
+      const pattern = `%${f.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      where.push(`s.sender_key IN (SELECT n.sender_key FROM messages n WHERE n.sender_key LIKE ? ESCAPE '\\' OR n.sender_name LIKE ? ESCAPE '\\')`)
+      params.push(pattern, pattern)
+    }
+    const column = `x.${groupColumn(f.groupBy)}`
+    return {
+      from: `FROM s JOIN senders x ON x.sender_key = s.sender_key WHERE ${where.join(' AND ')}`,
+      group: `GROUP BY ${column} ${PRESET[f.preset]}`,
+      column,
+      params
+    }
+  }
+
+  function list(q: CleanupQuery): CleanupPage {
+    const { from, group, column, params } = matching(q)
+    const rows = db
+      .prepare<unknown[], GroupRow>(
+        `WITH s AS (${perSender})
+         SELECT ${column} AS key, MIN(s.sender_key) AS sample, COUNT(*) AS senders, SUM(s.messages) AS messages, SUM(s.unread) AS unread,
+                SUM(s.flagged) AS flagged, SUM(s.size) AS size, MIN(s.first) AS first, MAX(s.last) AS last,
+                COUNT(*) OVER () AS total, SUM(COUNT(*)) OVER () AS all_senders, SUM(SUM(s.messages)) OVER () AS all_messages,
+                SUM(SUM(s.flagged)) OVER () AS all_flagged, SUM(SUM(s.size)) OVER () AS all_size
+         ${from} ${group}
+         ORDER BY ${ORDER[q.sort]}, key LIMIT ?`
+      )
+      .all(...params, q.limit)
+    const first = rows[0]
+    return {
+      total: first?.total ?? 0,
+      matching: { senderCount: first?.all_senders ?? 0, messageCount: first?.all_messages ?? 0, flaggedCount: first?.all_flagged ?? 0, totalSize: first?.all_size ?? 0 },
+      rows: rows.map((r) => ({
+        key: r.key,
+        name: latestName.get(r.sample) ?? '',
+        senderCount: r.senders,
+        messageCount: r.messages,
+        unreadCount: r.unread,
+        flaggedCount: r.flagged,
+        totalSize: r.size,
+        firstReceivedAt: r.first,
+        lastReceivedAt: r.last
+      }))
+    }
+  }
+
+  const apply = db.transaction((entries: DecisionRecord[]): DecisionRecord[] => {
+    const previous: DecisionRecord[] = []
+    for (const { senderKey, decision } of entries) {
+      const before = getDecision.get(senderKey)
+      if (before === undefined || before === decision) continue
+      previous.push({ senderKey, decision: before })
+      setDecision.run({ senderKey, decision })
+    }
+    return previous
+  })
+
+  return {
+    list,
+    totals: (): CleanupTotal[] => totalsStmt.all(),
+
+    /**
+     * Decide for one group, or with `key` null for every group the filter matches. Only senders
+     * currently in the list being shown are touched, so a decision made elsewhere is never
+     * overwritten. Returns the earlier decisions, which `restore` accepts.
+     */
+    decide(filter: CleanupFilter, key: string | null, decision: CleanupDecision | null): DecisionRecord[] {
+      // One group is chosen by its key alone: the search may match only some of its addresses.
+      const f = key === null ? filter : { ...filter, search: '', preset: 'all' as const }
+      const { from, group, column, params } = matching(f)
+      const only = key === null ? '' : `AND ${column} = ?`
+      const senderKeys = db
+        .prepare<unknown[], string>(
+          key === null
+            ? `WITH s AS (${perSender}) SELECT s.sender_key ${from} AND ${column} IN (SELECT ${column} ${from} ${group})`
+            : `WITH s AS (${perSender}) SELECT s.sender_key ${from} ${only}`
+        )
+        .pluck()
+        .all(...(key === null ? [...params, ...params] : [...params, key]))
+      return apply(senderKeys.map((senderKey) => ({ senderKey, decision })))
+    },
+
+    restore: (entries: DecisionRecord[]): void => void apply(entries)
+  }
+}

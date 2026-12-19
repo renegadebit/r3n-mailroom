@@ -42,6 +42,17 @@ export function createAccountRepository(db: Db) {
   )
   const deleteStmt = db.prepare<[number]>(`DELETE FROM accounts WHERE id = ?`)
   const deleteFoldersStmt = db.prepare<[number]>(`DELETE FROM folders WHERE account_id = ?`)
+  /** Forget senders that no longer have messages, unless the user decided something about them. */
+  const deleteUnusedSenders = db.prepare(
+    `DELETE FROM senders WHERE decision IS NULL AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.sender_key = senders.sender_key)`
+  )
+  const removing = (stmt: { run(id: number): unknown }) =>
+    db.transaction((id: number) => {
+      stmt.run(id)
+      deleteUnusedSenders.run()
+    })
+  const deleteTx = removing(deleteStmt)
+  const deleteFoldersTx = removing(deleteFoldersStmt)
   const getSecretStmt = db.prepare<[number], { secret: Buffer }>(`SELECT secret FROM account_credentials WHERE account_id = ?`)
   const setSecretStmt = db.prepare(
     `INSERT INTO account_credentials (account_id, secret) VALUES (?, ?)
@@ -57,9 +68,9 @@ export function createAccountRepository(db: Db) {
     },
     insert: (a: AccountWrite): number => Number(insertStmt.run(fields(a)).lastInsertRowid),
     update: (id: number, a: AccountWrite): void => void updateStmt.run({ ...fields(a), id }),
-    delete: (id: number): void => void deleteStmt.run(id),
+    delete: (id: number): void => deleteTx(id),
     /** Forget the local copy of the mailbox: folders and, through them, messages. */
-    deleteFolders: (id: number): void => void deleteFoldersStmt.run(id),
+    deleteFolders: (id: number): void => deleteFoldersTx(id),
     getSecret: (id: number): Buffer | undefined => getSecretStmt.get(id)?.secret,
     setSecret: (id: number, secret: Buffer): void => void setSecretStmt.run(id, secret)
   }

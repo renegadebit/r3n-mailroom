@@ -4,7 +4,7 @@ A local-first desktop app for getting a mailbox under control. Mailroom treats e
 
 There is no cloud service, subscription or tracking. It is a sibling of [R3N Ledger](https://github.com/renegadebit/r3n-ledger) and shares its look and conventions.
 
-## Current scope (Stage 1)
+## Current scope
 
 **Working now**
 
@@ -12,11 +12,12 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - List an account's folders with message and unread counts.
 - Synchronise message details from the folders you choose, with progress and cancel.
 - **Inbox**: search, sort, filter and page through synchronised messages.
+- **Cleanup Queue**: go through senders and mark each one keep, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Decisions are only recorded: nothing acts on them yet.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
-**Not built yet**: Cleanup Queue and Rules (both are placeholders), reading message bodies, sending email, and automatic or background synchronisation.
+**Not built yet**: carrying out cleanup decisions, Rules (a placeholder), reading message bodies, sending email, and automatic or background synchronisation.
 
-**Stage 1 is read-only.** Mailroom cannot mark, move or delete anything on your mail server.
+**Mailroom is read-only for now.** It cannot mark, move or delete anything on your mail server.
 
 Windows is the current target. Nothing is deliberately Windows-only, but other systems are untested.
 
@@ -94,12 +95,14 @@ Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot cr
 
 - Senders are grouped by lower-cased address. `name+tag@` and `name@` stay separate.
 - Gmail shows one message in several folders, because its folders are labels. Totals that span folders count it once. On other servers, copies in different folders are separate messages and count separately.
+- The Cleanup Queue leaves out your own addresses and the Sent, Drafts, Bin and Spam folders. A decision belongs to the sender, so it covers every account and any later email from them.
+- Grouping by company uses the registered domain, from the public suffix list. Addresses at public providers such as Gmail are never grouped.
 - "Received" is the server's delivery date. The sender's own date appears when you hover over it.
 - Changing an account's server or username clears its local messages, because it may be a different mailbox.
 
 ### Libraries
 
-SQLite is accessed through better-sqlite3, whose build includes FTS5 for future full-text search; Stage 1 searches with `LIKE`. MailParser is not installed yet because nothing parses message bodies. The tests use [ImapKit](https://github.com/postalsys/imapkit), an in-memory IMAP server from ImapFlow's maintainers.
+SQLite is accessed through better-sqlite3, whose build includes FTS5 for future full-text search; for now, search uses `LIKE`. tldts supplies the public suffix list for grouping senders by company. MailParser is not installed yet because nothing parses message bodies. The tests use [ImapKit](https://github.com/postalsys/imapkit), an in-memory IMAP server from ImapFlow's maintainers.
 
 ## Security
 

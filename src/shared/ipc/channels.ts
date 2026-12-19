@@ -22,7 +22,11 @@ export const IPC_CHANNELS = [
   'sync:cancel',
   'sync:status',
   'messages:list',
-  'senders:list'
+  'senders:list',
+  'cleanup:list',
+  'cleanup:totals',
+  'cleanup:decide',
+  'cleanup:restore'
 ] as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number]

@@ -29,6 +29,10 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'sync:cancel': ({ folderId }) => services.sync.cancel(folderId),
     'sync:status': () => services.sync.status(),
     'messages:list': (query) => repos.messages.query(query),
-    'senders:list': (query) => repos.messages.senders(query)
+    'senders:list': (query) => repos.messages.senders(query),
+    'cleanup:list': (query) => repos.cleanup.list(query),
+    'cleanup:totals': () => repos.cleanup.totals(),
+    'cleanup:decide': ({ filter, key, decision }) => repos.cleanup.decide(filter, key, decision),
+    'cleanup:restore': (entries) => repos.cleanup.restore(entries)
   }
 }

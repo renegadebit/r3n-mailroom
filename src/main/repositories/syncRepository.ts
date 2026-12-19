@@ -1,5 +1,6 @@
 import type { Db } from '../db/connection'
 import type { RemoteFlags, RemoteMessage } from '../engine/types'
+import { organisationOf } from '../organisation'
 
 /** Groups Senders: the address without surrounding space or letter case. Nothing cleverer, so distinct senders never merge. */
 export const normaliseAddress = (address: string): string => address.trim().toLowerCase()
@@ -39,6 +40,7 @@ export function createSyncRepository(db: Db) {
              NOT EXISTS (SELECT 1 FROM messages o WHERE o.account_id = @accountId AND o.email_id = @emailId))
      ON CONFLICT (folder_id, uid_validity, uid) DO NOTHING`
   )
+  const addSender = db.prepare(`INSERT OR IGNORE INTO senders (sender_key, organisation) VALUES (?, ?)`)
   const finish = db.prepare(
     `UPDATE folders SET last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
        unread_count = (SELECT COUNT(*) FROM messages WHERE folder_id = @id AND is_read = 0) WHERE id = @id`
@@ -75,10 +77,12 @@ export function createSyncRepository(db: Db) {
   const insertBatchTx = db.transaction((target: SyncTarget, batch: RemoteMessage[]): number => {
     let added = 0
     for (const m of batch) {
+      const senderKey = normaliseAddress(m.senderAddress)
+      addSender.run(senderKey, organisationOf(senderKey))
       added += insert.run({
         ...m,
         ...target,
-        senderKey: normaliseAddress(m.senderAddress),
+        senderKey,
         recipients: JSON.stringify(m.recipients),
         isRead: m.isRead ? 1 : 0,
         isFlagged: m.isFlagged ? 1 : 0
