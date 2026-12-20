@@ -2,11 +2,12 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { LATEST_SCHEMA_VERSION } from './db/migrate'
+import { trayImage } from './tray'
 
 /**
  * Smoke test (`npm run smoke`): drives the real window against the local IMAP server that
  * scripts/smoke.mjs starts, then exits with 0 (success) or 1. It covers what the unit tests
- * cannot: the preload bridge, the engine's utility process and OS credential encryption.
+ * cannot: the preload bridge, the engine's utility process, OS credential encryption and files that must be in the package.
  */
 export function runSmokeTest(win: BrowserWindow): void {
   const fail = (reason: string) => {
@@ -26,6 +27,7 @@ export function runSmokeTest(win: BrowserWindow): void {
       console.log(`[smoke] ${JSON.stringify(result)}`)
       if (result.failure) return fail(result.failure)
       if (result.schemaVersion !== LATEST_SCHEMA_VERSION) return fail('schema not migrated')
+      trayImage() // throws if the icon is missing
       const shots = process.env.R3N_SMOKE_SCREENSHOTS
       if (shots) await takeScreenshots(win, shots)
       clearTimeout(timer)

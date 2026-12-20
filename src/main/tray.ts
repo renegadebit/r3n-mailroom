@@ -2,8 +2,10 @@ import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
 import iconPath from '../../resources/icon.png?asset'
 
 /** The icon at the sizes Windows uses for 100% to 200% scaling. */
-function trayImage(): NativeImage {
+export function trayImage(): NativeImage {
   const source = nativeImage.createFromPath(iconPath)
+  // Electron gives an empty image for a missing file, which would show as a blank space.
+  if (source.isEmpty()) throw new Error(`No usable image at ${iconPath}`)
   const image = nativeImage.createEmpty()
   for (const scaleFactor of [1, 1.25, 1.5, 2]) {
     const size = 16 * scaleFactor

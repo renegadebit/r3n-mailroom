@@ -4,13 +4,14 @@ copyright: Copyright © R3N. Licensed under GPL-3.0-or-later.
 directories:
   output: release
   buildResources: resources
-# Only the built app and the licence. Name the build folders explicitly: out/ can hold other files.
+# Only the built app, the licence and the notification area icon, which is loaded from this path. Name the build folders explicitly: out/ can hold other files.
 files:
   - out/main/**
   - out/preload/**
   - out/renderer/**
   - package.json
   - LICENSE
+  - resources/icon.png
 asarUnpack:
   - node_modules/better-sqlite3/**
 win:

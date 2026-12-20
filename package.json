@@ -1,7 +1,7 @@
 {
   "name": "r3n-mailroom",
   "productName": "R3N Mailroom",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local-first desktop email management: organise, review and clean up mail by sender",
   "main": "./out/main/index.js",
   "author": "R3N",
