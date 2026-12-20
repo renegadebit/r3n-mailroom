@@ -1,4 +1,4 @@
-import type { CleanupStatus, SyncStatus } from '@shared/domain'
+import { isSyncActive, type CleanupStatus, type SyncStatus } from '@shared/domain'
 import type { Db } from './db/connection'
 import type { MailEngine } from './engine/types'
 import { createAccountRepository } from './repositories/accountRepository'
@@ -7,6 +7,7 @@ import { createDashboardRepository } from './repositories/dashboardRepository'
 import { createFolderRepository } from './repositories/folderRepository'
 import { createMessageRepository } from './repositories/messageRepository'
 import { createMoveRepository } from './repositories/moveRepository'
+import { createRuleRepository } from './repositories/ruleRepository'
 import { createSettingsRepository } from './repositories/settingsRepository'
 import { createSyncRepository } from './repositories/syncRepository'
 import { createAccountService } from './services/accountService'
@@ -33,14 +34,28 @@ export function createAppContext(db: Db, options: ContextOptions) {
   const folders = createFolderRepository(db)
   const credentials = createCredentialService(accounts, cipher)
   const queue = createJobQueue()
-  const sync = createSyncService({ accounts, folders, store: createSyncRepository(db), credentials, engine, queue, onProgress: onSyncProgress, logger })
-  const cleanup = createCleanupService({ accounts, moves: createMoveRepository(db), credentials, engine, sync, queue, onProgress: onCleanupProgress, logger })
+  const moves = createMoveRepository(db)
+  const sync = createSyncService({
+    accounts,
+    folders,
+    store: createSyncRepository(db),
+    credentials,
+    engine,
+    queue,
+    onProgress: (status) => {
+      onSyncProgress(status)
+      if (!isSyncActive(status)) cleanup.afterSync(status)
+    },
+    logger
+  })
+  const cleanup = createCleanupService({ accounts, moves, credentials, engine, sync, queue, onProgress: onCleanupProgress, logger })
   return {
     repos: {
       settings: createSettingsRepository(db),
       messages: createMessageRepository(db),
       dashboard: createDashboardRepository(db),
-      cleanup: createCleanupRepository(db)
+      cleanup: createCleanupRepository(db),
+      rules: createRuleRepository(db, moves)
     },
     services: {
       sync,

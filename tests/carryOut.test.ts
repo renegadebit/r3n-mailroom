@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { CleanupAction, CleanupDecision } from '../src/shared/domain'
-import { cleanupDecideSchema } from '../src/shared/schemas'
+import { cleanupDecideSchema, ruleFilterSchema } from '../src/shared/schemas'
 import { rawMessage } from './imapServer.mjs'
 import { until } from './helpers'
 import { setup } from './serverContext'
 
 const DAY = 86_400_000
+const cleanupFilter = (show: CleanupDecision) => cleanupDecideSchema.parse({ filter: { show }, key: null, decision: null }).filter
 const ALL: CleanupAction[] = ['trash', 'expire', 'archive']
 const mail = (sender: string, count: number, daysOld = 100, flags: string[] = []) =>
   Array.from({ length: count }, (_, i) => ({ raw: rawMessage({ from: `<${sender}>`, subject: `${sender} ${i}` }), flags, internaldate: new Date(Date.now() - daysOld * DAY + i * 1000) }))
@@ -104,7 +105,7 @@ describe('carrying out decisions', () => {
     expect(() => t.cleanup.start({ actions: ALL, asOf, token, limit: null })).toThrow('changed')
     const later = t.cleanup.plan(ALL)
     t.decide('ann@y.example', 'trash')
-    t.repos.cleanup.restore([{ senderKey: 'ann@y.example', decision: 'archive', keepDays: null }])
+    t.repos.cleanup.restore([{ senderKey: 'ann@y.example', decision: 'archive', keepDays: null, automatic: false }])
     expect(() => t.cleanup.start({ actions: ALL, asOf: later.asOf, token: later.token, limit: null })).toThrow('changed')
     expect([t.count('Trash'), t.count('Archive')]).toEqual([0, 0])
   })
@@ -155,5 +156,79 @@ describe('carrying out decisions', () => {
     expect(t.cleanup.plan(ALL).messageCount).toBe(4)
     expect(await t.run()).toMatchObject({ moved: 4 })
     expect(t.messages().total).toBe(0)
+  })
+})
+
+describe('automatic rules', () => {
+  const every = ruleFilterSchema.parse({})
+
+  it('lists decisions that move email, with what they would move now', async () => {
+    const t = await ready([...mail('shop@x.example', 6), ...mail('news@x.example', 2, 40), ...mail('news@x.example', 1, 2), ...mail('ann@y.example', 1), ...mail('ann@y.example', 1)])
+    t.decide('shop@x.example', 'trash')
+    t.decide('news@x.example', 'expire', 30)
+    t.decide('ann@y.example', 'keep')
+    expect(t.repos.rules.list(every)).toMatchObject({
+      total: 2,
+      automaticCount: 0,
+      manualDueCount: 8,
+      rows: [{ senderKey: 'shop@x.example', action: 'trash', dueCount: 6, automatic: false }, { senderKey: 'news@x.example', keepDays: 30, dueCount: 2 }]
+    })
+    expect(t.repos.rules.setAutomatic(ruleFilterSchema.parse({ action: 'expire' }), null, true)).toBe(1)
+    expect(t.repos.rules.setAutomatic(every, 'ann@y.example', true)).toBe(0)
+    expect(t.repos.rules.list(ruleFilterSchema.parse({ automatic: true })).rows.map((r) => r.senderKey)).toEqual(['news@x.example'])
+  })
+
+  it('moves only what automatic rules cover, after a synchronisation', async () => {
+    const t = await ready([...mail('shop@x.example', 5), ...mail('shop@x.example', 1, 50, ['\\Flagged']), ...mail('other@x.example', 4)])
+    t.decide('shop@x.example', 'trash')
+    t.decide('other@x.example', 'trash')
+    await t.sync()
+    expect(t.cleanup.status()).toBeNull()
+    t.repos.rules.setAutomatic(every, 'shop@x.example', true)
+    t.server.control.addMessage('INBOX', mail('shop@x.example', 1, 0)[0]!)
+    await t.sync()
+    expect(await t.ended()).toMatchObject({ automatic: true, state: 'done', moved: 6 })
+    expect([t.count('INBOX'), t.count('Trash')]).toEqual([5, 6])
+    expect(t.cleanup.runs()).toMatchObject([{ automatic: true, messageCount: 6 }])
+  })
+
+  it('does not move the same email again after it is put back', async () => {
+    const t = await ready(mail('shop@x.example', 5))
+    t.decide('shop@x.example', 'trash')
+    t.repos.rules.setAutomatic(every, null, true)
+    await t.sync()
+    await t.ended()
+    expect(t.count('Trash')).toBe(5)
+    t.cleanup.restore(t.cleanup.runs()[0]!.id)
+    await t.ended()
+    await until(() => t.messages().total === 5)
+    await t.sync()
+    await t.sync()
+    expect([t.count('INBOX'), t.count('Trash')]).toEqual([5, 0])
+    expect(t.repos.rules.list(every).rows).toMatchObject([{ automatic: false, dueCount: 5 }])
+  })
+
+  it('stays automatic when only the days change, not when the decision does, and undo restores it', async () => {
+    const t = await ready(mail('news@x.example', 1))
+    const rule = () => t.repos.rules.list(every).rows[0]
+    const change = (decision: CleanupDecision, keepDays: number | null, show: CleanupDecision) =>
+      t.repos.cleanup.decide(cleanupFilter(show), 'news@x.example', decision, keepDays)
+    t.decide('news@x.example', 'expire', 30)
+    t.repos.rules.setAutomatic(every, null, true)
+    change('expire', 90, 'expire')
+    expect(rule()).toMatchObject({ keepDays: 90, automatic: true })
+    const previous = change('trash', null, 'expire')
+    expect(rule()).toMatchObject({ action: 'trash', automatic: false })
+    t.repos.cleanup.restore(previous)
+    expect(rule()).toMatchObject({ action: 'expire', keepDays: 90, automatic: true })
+  })
+
+  it('starts nothing while quitting', async () => {
+    const t = await ready(mail('shop@x.example', 3))
+    t.decide('shop@x.example', 'trash')
+    t.repos.rules.setAutomatic(every, null, true)
+    t.cleanup.shutDown()
+    await t.sync()
+    expect([t.cleanup.status(), t.count('Trash')]).toEqual([null, 0])
   })
 })

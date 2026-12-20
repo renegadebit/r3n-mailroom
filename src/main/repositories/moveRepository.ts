@@ -57,14 +57,16 @@ export function createMoveRepository(db: Db) {
     JOIN folders f ON f.id = m.folder_id AND f.on_server = 1
     JOIN dest d ON d.account_id = m.account_id
     WHERE x.decision IN ('trash', 'expire', 'archive') AND ${CLEANUP_FOLDERS}
+      AND (@accounts IS NULL OR (x.automatic = 1 AND m.account_id IN (SELECT value FROM json_each(@accounts))))
       AND CASE x.decision
         WHEN 'archive' THEN UPPER(f.path) = 'INBOX'
         WHEN 'trash' THEN m.is_primary = 1
         ELSE m.is_primary = 1 AND m.received_at > '1971' AND m.received_at < strftime('%Y-%m-%dT%H:%M:%fZ', @asOf, '-' || x.keep_days || ' days')
       END`)
-  const fill = db.transaction((asOf: string) => {
+  /** With `accounts`, only what automatic rules move in those accounts. */
+  const fill = db.transaction((asOf: string, accounts: number[] | null = null) => {
     clearDue.run()
-    fillDue.run({ asOf })
+    fillDue.run({ asOf, accounts: accounts && JSON.stringify(accounts) })
   })
 
   const actionTotals = db.prepare<[], { action: CleanupAction; senderCount: number; messageCount: number; totalSize: number; flaggedCount: number; blockedCount: number }>(
@@ -94,11 +96,11 @@ export function createMoveRepository(db: Db) {
     `SELECT account_id, from_path, to_path, uid_validity, uid FROM cleanup_due d WHERE ${movable} ${order} LIMIT @limit`
   )
 
-  const insertRun = db.prepare(`INSERT INTO cleanup_runs DEFAULT VALUES`)
+  const insertRun = db.prepare(`INSERT INTO cleanup_runs (automatic) VALUES (?)`)
   const deleteEmptyRun = db.prepare(`DELETE FROM cleanup_runs WHERE id = @id AND NOT EXISTS (SELECT 1 FROM cleanup_moves WHERE run_id = @id)`)
   const findFolder = db.prepare<[number, string], number>(`SELECT id FROM folders WHERE account_id = ? AND path = ?`).pluck()
-  const findMessage = db.prepare<[number, number, number], { id: number; email_id: string | null; size: number; is_read: number }>(
-    `SELECT id, email_id, size, is_read FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
+  const findMessage = db.prepare<[number, number, number], { id: number; email_id: string | null; size: number; is_read: number; sender_key: string }>(
+    `SELECT id, email_id, size, is_read, sender_key FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
   )
   const deleteMessage = db.prepare(`DELETE FROM messages WHERE id = ?`)
   const deleteCopies = db.prepare(`DELETE FROM messages WHERE account_id = ? AND email_id = ?`)
@@ -107,11 +109,11 @@ export function createMoveRepository(db: Db) {
     `UPDATE folders SET message_count = MAX(0, message_count - @gone), unread_count = MAX(0, unread_count - @unread) WHERE id = @id`
   )
   const insertMove = db.prepare(
-    `INSERT INTO cleanup_moves (run_id, account_id, from_path, to_path, to_uid_validity, to_uid, size)
-     VALUES (@runId, @accountId, @fromPath, @toPath, @toUidValidity, @toUid, @size)`
+    `INSERT INTO cleanup_moves (run_id, account_id, from_path, to_path, to_uid_validity, to_uid, size, sender_key)
+     VALUES (@runId, @accountId, @fromPath, @toPath, @toUidValidity, @toUid, @size, @senderKey)`
   )
-  const runs = db.prepare<[], CleanupRun>(
-    `SELECT r.id, r.started_at AS startedAt, COUNT(*) AS messageCount, SUM(m.size) AS totalSize,
+  const runs = db.prepare<[], Omit<CleanupRun, 'automatic'> & { automatic: number }>(
+    `SELECT r.id, r.started_at AS startedAt, r.automatic, COUNT(*) AS messageCount, SUM(m.size) AS totalSize,
        SUM(m.restored_at IS NOT NULL) AS restoredCount, SUM(m.restored_at IS NULL AND m.to_uid IS NOT NULL) AS restorableCount
      FROM cleanup_runs r JOIN cleanup_moves m ON m.run_id = r.id GROUP BY r.id ORDER BY r.id DESC LIMIT 10`
   )
@@ -119,6 +121,13 @@ export function createMoveRepository(db: Db) {
   const restorable = db.prepare<[number], MoveRow>(
     `SELECT account_id, to_path AS from_path, from_path AS to_path, to_uid_validity AS uid_validity, to_uid AS uid
      FROM cleanup_moves WHERE run_id = ? AND restored_at IS NULL AND to_uid IS NOT NULL AND to_uid_validity IS NOT NULL ORDER BY id`
+  )
+  // Otherwise the next synchronisation would move the same email again. Moves from before senders
+  // were recorded could belong to any rule.
+  const stopAutomatic = db.prepare(
+    `UPDATE senders SET automatic = 0 WHERE automatic = 1 AND (
+       sender_key IN (SELECT sender_key FROM cleanup_moves WHERE run_id = @runId)
+       OR EXISTS (SELECT 1 FROM cleanup_moves WHERE run_id = @runId AND sender_key IS NULL))`
   )
   const setRestored = db.prepare(
     `UPDATE cleanup_moves SET restored_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -133,15 +142,15 @@ export function createMoveRepository(db: Db) {
     let unread = 0
     const forget = (uid: number) => {
       const row = findMessage.get(folderId, group.uidValidity, uid)
-      if (!row) return 0
+      if (!row) return null
       unread += row.is_read ? 0 : 1
       if (toTrash && row.email_id) deleteCopies.run(group.accountId, row.email_id)
       else deleteMessage.run(row.id)
-      return row.size
+      return row
     }
     for (const { uid, newUid } of batch.moved) {
-      const size = forget(uid)
-      insertMove.run({ runId, accountId: group.accountId, fromPath: group.fromPath, toPath: group.toPath, toUidValidity: batch.newUidValidity, toUid: newUid, size })
+      const row = forget(uid)
+      insertMove.run({ runId, accountId: group.accountId, fromPath: group.fromPath, toPath: group.toPath, toUidValidity: batch.newUidValidity, toUid: newUid, size: row?.size ?? 0, senderKey: row?.sender_key ?? null })
     }
     for (const uid of batch.missing) {
       const row = findMessage.get(folderId, group.uidValidity, uid)
@@ -186,11 +195,20 @@ export function createMoveRepository(db: Db) {
       return toGroups(items.all({ ...selected, limit: limit ?? -1 }))
     },
 
-    beginRun: (): number => Number(insertRun.run().lastInsertRowid),
+    /** What automatic rules move now in these accounts. */
+    automaticGroups(accounts: number[]): MoveGroup[] {
+      fill(new Date().toISOString(), accounts)
+      return toGroups(items.all({ actions: JSON.stringify(CLEANUP_ACTIONS), limit: -1 }))
+    },
+    /** Bring the `cleanup_due` table up to date, for other queries to read. */
+    refreshDue: (asOf: string): void => fill(asOf),
+
+    beginRun: (automatic: boolean): number => Number(insertRun.run(automatic ? 1 : 0).lastInsertRowid),
     /** Forget a run that moved nothing. */
     endRun: (id: number): void => void deleteEmptyRun.run({ id }),
     recordMoved: (runId: number, group: MoveGroup, batch: MovedBatch): void => void recordMovedTx(runId, group, batch),
-    runs: (): CleanupRun[] => runs.all(),
+    runs: (): CleanupRun[] => runs.all().map((r) => ({ ...r, automatic: r.automatic === 1 })),
+    stopAutomatic: (runId: number): void => void stopAutomatic.run({ runId }),
     restorable: (runId: number): MoveGroup[] => toGroups(restorable.all(runId)),
     recordRestored: (runId: number, group: MoveGroup, batch: MovedBatch): void => void recordRestoredTx(runId, group, batch),
     folderId: (accountId: number, path: string): number | undefined => findFolder.get(accountId, path)

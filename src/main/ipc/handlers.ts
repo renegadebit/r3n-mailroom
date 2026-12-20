@@ -46,6 +46,8 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'cleanup:stop': () => services.cleanup.stop(),
     'cleanup:status': () => services.cleanup.status(),
     'cleanup:runs': () => services.cleanup.runs(),
-    'cleanup:putBack': ({ runId }) => services.cleanup.restore(runId)
+    'cleanup:putBack': ({ runId }) => services.cleanup.restore(runId),
+    'rules:list': (filter) => repos.rules.list(filter),
+    'rules:setAutomatic': ({ filter, senderKey, automatic }) => repos.rules.setAutomatic(filter, senderKey, automatic)
   }
 }

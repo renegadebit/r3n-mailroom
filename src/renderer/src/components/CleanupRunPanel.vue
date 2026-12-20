@@ -95,9 +95,9 @@ async function start(limit: number | null) {
             <li v-for="r in runs" :key="r.id" class="flex items-center gap-2 text-[13px]">
               <span class="min-w-0 flex-1">
                 <span class="block tabular-nums">{{ plural(r.messageCount, 'message') }}, {{ formatSize(r.totalSize) }}</span>
-                <span class="block text-xs text-base-content/60 tabular-nums">{{ formatDateTime(r.startedAt) }}<template v-if="r.restoredCount"> · {{ formatCount(r.restoredCount) }} put back</template></span>
+                <span class="block text-xs text-base-content/60 tabular-nums">{{ formatDateTime(r.startedAt) }}<template v-if="r.automatic"> · automatic</template><template v-if="r.restoredCount"> · {{ formatCount(r.restoredCount) }} put back</template></span>
               </span>
-              <button v-if="r.restorableCount" class="btn btn-xs" :disabled="blocked" title="Move these messages back to the folders they came from" @click="cleanup.putBack(r.id)">Put back</button>
+              <button v-if="r.restorableCount" class="btn btn-xs" :disabled="blocked" title="Move these messages back to the folders they came from. Rules for their senders stop being automatic." @click="cleanup.putBack(r.id)">Put back</button>
             </li>
           </ul>
         </template>

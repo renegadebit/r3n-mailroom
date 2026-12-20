@@ -19,8 +19,8 @@ const DECISIONS: { value: CleanupDecision; label: string; key: string; hint: str
   { value: 'keep', label: 'Keep', key: 'K', hint: 'Leave their email alone' },
   { value: 'expire', label: 'Keep for a time', key: 'D', hint: 'Keep new email for the chosen number of days, then bin it' },
   { value: 'protect', label: 'Protect', key: 'P', hint: 'Keep, and never include this sender in a cleanup' },
-  { value: 'archive', label: 'Archive', key: 'A', hint: 'Take their email out of the inbox but keep it' },
-  { value: 'trash', label: 'Bin', key: 'B', hint: 'Move their email to the bin' }
+  { value: 'archive', label: 'Archive', key: 'A', hint: 'Take their email out of the inbox but keep it, including later email, each time you carry out' },
+  { value: 'trash', label: 'Bin', key: 'B', hint: 'Bin everything from them, including later email, each time you carry out. Rules can make this automatic.' }
 ]
 const TABS: { value: Show; label: string }[] = [{ value: 'undecided', label: 'To review' }, ...DECISIONS]
 const DAY_CHOICES = [3, 7, 14, 30, 60, 90, 180, 365]
@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
       </div>
       <button class="btn btn-ghost btn-sm" :disabled="!undoStack.length" :title="undoStack.at(-1)?.label" @click="undo">Undo <kbd class="kbd kbd-xs">Ctrl Z</kbd></button>
       <div class="flex-1" />
-      <span class="text-xs text-base-content/60">Nothing moves until you carry it out.</span>
+      <span class="text-xs text-base-content/60">Nothing moves until you carry it out, or make the rule automatic.</span>
       <button class="btn btn-sm" :class="{ 'btn-primary': carryingOut }" :aria-pressed="carryingOut" data-testid="carry-out" @click="carryingOut = !carryingOut">Carry out…</button>
     </div>
 

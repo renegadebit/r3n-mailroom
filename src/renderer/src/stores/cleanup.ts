@@ -56,7 +56,7 @@ export const useCleanupStore = defineStore('cleanup', () => {
 const messages = (n: number) => `${formatCount(n)} message${n === 1 ? '' : 's'}`
 
 export function describeOutcome(s: CleanupStatus): string {
-  const parts = [s.kind === 'apply' ? `${messages(s.moved)} moved.` : `${messages(s.moved)} put back.`]
+  const parts = [s.kind === 'apply' ? `${messages(s.moved)} moved${s.automatic ? ' by your automatic rules' : ''}.` : `${messages(s.moved)} put back.`]
   if (s.state === 'stopped') parts.unshift('Stopped.')
   if (s.flagged) parts.push(`${messages(s.flagged)} left alone because they are now flagged.`)
   if (s.missing) parts.push(`${messages(s.missing)} no longer there.`)

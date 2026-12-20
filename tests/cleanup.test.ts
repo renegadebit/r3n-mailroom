@@ -71,7 +71,7 @@ describe('cleanup queue', () => {
   it('moves a sender between lists, and undo puts it back', async () => {
     const t = await setup()
     const previous = t.decide('ann@gmail.com', 'protect')
-    expect(previous).toEqual([{ senderKey: 'ann@gmail.com', decision: null, keepDays: null }])
+    expect(previous).toEqual([{ senderKey: 'ann@gmail.com', decision: null, keepDays: null, automatic: false }])
     expect(t.keys()).not.toContain('ann@gmail.com')
     expect(t.keys({ show: 'protect' })).toEqual(['ann@gmail.com'])
     expect(t.cleanup.totals()).toContainEqual({ decision: 'protect', senderCount: 1, messageCount: 3, totalSize: 270_000 })
@@ -82,7 +82,7 @@ describe('cleanup queue', () => {
   it('never overwrites an earlier decision from the review list', async () => {
     const t = await setup()
     t.decide('help@shop.co.uk', 'protect')
-    expect(t.decide('shop.co.uk', 'trash', { groupBy: 'domain' })).toEqual([{ senderKey: 'offers@mail.shop.co.uk', decision: null, keepDays: null }])
+    expect(t.decide('shop.co.uk', 'trash', { groupBy: 'domain' })).toEqual([{ senderKey: 'offers@mail.shop.co.uk', decision: null, keepDays: null, automatic: false }])
     t.decide(null, 'trash')
     expect(t.keys({ show: 'protect' })).toEqual(['help@shop.co.uk'])
     expect(t.keys()).toEqual([])
@@ -112,7 +112,7 @@ describe('cleanup queue', () => {
     t.decide('bob@gmail.com', 'expire', {}, 30)
     expect(t.list({ show: 'expire' }).rows).toMatchObject([{ key: 'bob@gmail.com', keepDays: 30 }])
     const previous = t.decide('bob@gmail.com', 'expire', { show: 'expire' }, 7)
-    expect(previous).toEqual([{ senderKey: 'bob@gmail.com', decision: 'expire', keepDays: 30 }])
+    expect(previous).toEqual([{ senderKey: 'bob@gmail.com', decision: 'expire', keepDays: 30, automatic: false }])
     expect(t.list({ show: 'expire' }).rows[0]!.keepDays).toBe(7)
     t.cleanup.restore(previous)
     expect(t.list({ show: 'expire' }).rows[0]!.keepDays).toBe(30)

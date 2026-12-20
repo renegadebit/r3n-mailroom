@@ -68,7 +68,7 @@ async function remove() {
     <section v-if="!accounts.accounts.length" class="panel p-4 text-sm">
       <p class="font-semibold">No accounts yet</p>
       <p class="mt-1 max-w-xl text-base-content/70">Add an IMAP account to list its folders, then choose which folders to synchronise. You need the server name, port, username and password from your email provider.</p>
-      <p class="mt-1 text-base-content/70">Synchronising only reads. Email moves only when you carry out decisions in the Cleanup Queue.</p>
+      <p class="mt-1 text-base-content/70">Synchronising only reads. Email moves only when you carry out Cleanup Queue decisions, or make a rule automatic.</p>
       <button class="btn btn-primary btn-sm mt-3 self-start" data-testid="add-account" @click="editor?.open()"><AppIcon name="plus" /> Add account</button>
     </section>
 
@@ -88,7 +88,7 @@ async function remove() {
             </button>
           </li>
         </ul>
-        <p class="p-3 text-xs text-base-content/60">Synchronising only reads. Email moves only when you carry out decisions in the Cleanup Queue.</p>
+        <p class="p-3 text-xs text-base-content/60">Synchronising only reads. Email moves only when you carry out Cleanup Queue decisions, or make a rule automatic.</p>
       </section>
 
       <section v-if="selected" class="panel flex-1" aria-label="Folders">

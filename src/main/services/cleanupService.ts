@@ -1,4 +1,4 @@
-import { isSyncActive, type CleanupAction, type CleanupPlan, type CleanupRun, type CleanupStatus } from '@shared/domain'
+import { isSyncActive, type SyncStatus, type CleanupAction, type CleanupPlan, type CleanupRun, type CleanupStatus } from '@shared/domain'
 import type { CleanupStartInput } from '@shared/schemas'
 import { EngineError } from '../engine/errors'
 import type { MailEngine, MovedBatch } from '../engine/types'
@@ -27,14 +27,17 @@ interface Deps {
 export function createCleanupService({ accounts, moves, credentials, engine, sync, queue, onProgress, logger }: Deps) {
   let status: CleanupStatus | null = null
   let abort = new AbortController()
+  let shuttingDown = false
+  /** Accounts synchronised since automatic rules last ran. */
+  const refreshed = new Set<number>()
   const isActive = () => status?.state === 'running'
 
   function assertIdle(): void {
     if (isActive()) throw new AppError('CONFLICT', 'Email is being moved. Wait for it to finish, or stop it.')
   }
 
-  function run(kind: CleanupStatus['kind'], groups: MoveGroup[], record: (group: MoveGroup, batch: MovedBatch) => void, done: () => void): CleanupStatus {
-    const job: CleanupStatus = { kind, state: 'running', processed: 0, total: groups.reduce((n, g) => n + g.uids.length, 0), moved: 0, flagged: 0, missing: 0, error: null }
+  function run({ kind, automatic }: Pick<CleanupStatus, 'kind' | 'automatic'>, groups: MoveGroup[], record: (group: MoveGroup, batch: MovedBatch) => void, done: () => void): CleanupStatus {
+    const job: CleanupStatus = { kind, automatic, state: 'running', processed: 0, total: groups.reduce((n, g) => n + g.uids.length, 0), moved: 0, flagged: 0, missing: 0, error: null }
     const control = new AbortController()
     status = job
     abort = control
@@ -100,7 +103,26 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
     if (sync.status().some(isSyncActive)) throw new AppError('CONFLICT', 'Wait for synchronisation to finish first.')
   }
 
+  function apply(groups: MoveGroup[], automatic: boolean): CleanupStatus {
+    const runId = moves.beginRun(automatic)
+    return run({ kind: 'apply', automatic }, groups, (group, batch) => moves.recordMoved(runId, group, batch), () => moves.endRun(runId))
+  }
+
   return {
+    /** Tell this service that a synchronisation ended. Automatic rules run once none are left. */
+    afterSync(ended: SyncStatus): void {
+      if (ended.state === 'done') refreshed.add(ended.accountId)
+      if (shuttingDown || !refreshed.size || isActive() || sync.status().some(isSyncActive)) return
+      const accountIds = [...refreshed]
+      refreshed.clear()
+      try {
+        const groups = moves.automaticGroups(accountIds)
+        if (groups.length) apply(groups, true)
+      } catch (err) {
+        logger.error('Automatic rules could not run', err)
+      }
+    },
+
     plan: (actions: CleanupAction[]): CleanupPlan => moves.plan(actions, new Date().toISOString()),
 
     /** Moves what `plan` described. Refused if that is no longer the same set of messages. */
@@ -109,16 +131,19 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
       const groups = moves.groups(actions, asOf, token, limit)
       if (!groups) throw new AppError('CONFLICT', 'Your email or decisions changed after this preview was made. Check the new preview and try again.')
       if (!groups.length) throw new AppError('CONFLICT', 'There is nothing to move.')
-      const runId = moves.beginRun()
-      return run('apply', groups, (group, batch) => moves.recordMoved(runId, group, batch), () => moves.endRun(runId))
+      return apply(groups, false)
     },
 
-    /** Moves a run's messages back to the folders they came from, then synchronises those folders. */
+    /**
+     * Moves a run's messages back to the folders they came from, then synchronises those folders.
+     * Their senders' rules stop being automatic, or the same email would be moved again.
+     */
     restore(runId: number): CleanupStatus {
       assertCanStart()
       const groups = moves.restorable(runId)
       if (!groups.length) throw new AppError('CONFLICT', 'There is nothing left to put back.')
-      return run('restore', groups, (group, batch) => moves.recordRestored(runId, group, batch), () => {
+      moves.stopAutomatic(runId)
+      return run({ kind: 'restore', automatic: false }, groups, (group, batch) => moves.recordRestored(runId, group, batch), () => {
         if (abort.signal.aborted) return
         for (const id of new Set(groups.map((g) => moves.folderId(g.accountId, g.toPath)))) if (id !== undefined) sync.start(id)
       })
@@ -127,6 +152,11 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
     runs: (): CleanupRun[] => moves.runs(),
     status: (): CleanupStatus | null => status && { ...status },
     stop: (): void => abort.abort(),
+    /** Stop, and start nothing more. */
+    shutDown(): void {
+      shuttingDown = true
+      abort.abort()
+    },
     assertIdle
   }
 }

@@ -200,6 +200,7 @@ export interface CleanupPlan {
 export interface CleanupRun {
   id: number
   startedAt: string
+  automatic: boolean
   messageCount: number
   totalSize: number
   restoredCount: number
@@ -208,6 +209,8 @@ export interface CleanupRun {
 
 export interface CleanupStatus {
   kind: 'apply' | 'restore'
+  /** Started by rules after a synchronisation, not by the user. */
+  automatic: boolean
   state: 'running' | 'done' | 'stopped' | 'error'
   processed: number
   total: number
@@ -224,6 +227,25 @@ export interface DecisionRecord {
   decision: CleanupDecision | null
   /** Set only for `expire`. */
   keepDays: number | null
+  /** Carried out after each synchronisation. */
+  automatic: boolean
+}
+
+/** A decision that moves email, as a standing instruction for one sender. */
+export interface Rule {
+  senderKey: string
+  name: string
+  action: CleanupAction
+  keepDays: number | null
+  automatic: boolean
+  /** Messages it would move now. */
+  dueCount: number
+}
+
+export interface RulePage extends Page<Rule> {
+  automaticCount: number
+  /** Messages the matching rules that are not automatic would move now. */
+  manualDueCount: number
 }
 
 export interface DashboardSummary {

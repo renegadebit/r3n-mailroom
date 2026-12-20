@@ -13,11 +13,12 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - Synchronise message details from the folders you choose, with progress and cancel.
 - **Inbox**: search, sort, filter and page through synchronised messages.
 - **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
+- **Rules**: the decisions that move email, as a list. Change or remove them, and make any of them automatic so it is carried out after each synchronisation. None are automatic unless you turn them on.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
-**Not built yet**: Rules (a placeholder), reading message bodies, sending email, and automatic or background synchronisation.
+**Not built yet**: rules that are not about one sender, reading message bodies, sending email, and automatic or background synchronisation.
 
-**Mailroom never deletes email.** Everything is read-only except carrying out Cleanup Queue decisions, which moves messages to the account's own bin or archive folder after you confirm.
+**Mailroom never deletes email.** Everything is read-only except carrying out Cleanup Queue decisions, which moves messages to the account's own bin or archive folder after you confirm or when you have made a rule automatic.
 
 Windows is the current target. Nothing is deliberately Windows-only, but other systems are untested.
 
@@ -101,6 +102,7 @@ The preview is worked out from the messages stored on your computer. Moving them
 - Flags are read again before each batch of up to 200. Messages flagged by then stay where they are.
 - Bin moves every stored message from the sender, "keep for a time" moves those older than the chosen days, and archive moves only those in the inbox. Keep and protect move nothing.
 - Only synchronised folders are covered. Own addresses, Sent, Drafts, Bin and Spam are left out.
+- Automatic rules follow the same steps without a preview, once no synchronisation is left to run, in the accounts just synchronised. Putting their email back makes those senders' rules manual again, or it would be moved again at once.
 - Each batch is recorded, so a run can be stopped and later put back. This needs a server with `UIDPLUS`, and only works while the messages are still in the bin. Gmail's other labels are not restored.
 
 If the connection drops during a batch, synchronise the folder: that brings the local copy back in line with the server.

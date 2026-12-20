@@ -78,7 +78,7 @@ export const cleanupDecideSchema = z
 export const cleanupAgeSchema = z.object({ ...cleanupList, key: senderKey, days: keepDays }).strict()
 
 export const cleanupRestoreSchema = z
-  .array(z.object({ senderKey, ...decided }).strict().refine(daysMatch, 'Days belong to a timed decision'))
+  .array(z.object({ senderKey, ...decided, automatic: z.boolean().default(false) }).strict().refine(daysMatch, 'Days belong to a timed decision'))
   .max(200_000)
 
 const cleanupActions = z.array(z.enum(CLEANUP_ACTIONS)).max(CLEANUP_ACTIONS.length)
@@ -94,6 +94,18 @@ export const cleanupStartSchema = z
   })
   .strict()
 export const cleanupRunIdSchema = z.object({ runId: z.number().int().positive() }).strict()
+
+export const ruleFilterSchema = z
+  .object({ action: z.enum(CLEANUP_ACTIONS).nullable().default(null), automatic: z.boolean().nullable().default(null), search: z.string().trim().max(200).default('') })
+  .strict()
+export const ruleAutomaticSchema = z
+  .object({
+    filter: ruleFilterSchema,
+    /** One rule, or null for every rule the filter matches. */
+    senderKey: senderKey.nullable(),
+    automatic: z.boolean()
+  })
+  .strict()
 
 export const MESSAGE_SORTS = ['sender', 'subject', 'received', 'account', 'folder', 'size'] as const
 export type MessageSort = (typeof MESSAGE_SORTS)[number]
@@ -116,6 +128,7 @@ export type SenderSort = (typeof SENDER_SORTS)[number]
 export const senderQuerySchema = z.object({ ...paging, sort: z.enum(SENDER_SORTS).default('count') }).strict()
 
 export type CleanupFilter = z.output<typeof cleanupFilterSchema>
+export type RuleFilter = z.output<typeof ruleFilterSchema>
 export type CleanupStartInput = z.output<typeof cleanupStartSchema>
 export type CleanupAgeQuery = z.output<typeof cleanupAgeSchema>
 export type CleanupQuery = z.output<typeof cleanupQuerySchema>

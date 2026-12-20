@@ -1,10 +1,169 @@
 <script setup lang="ts">
-import PlannedFeature from '../components/PlannedFeature.vue'
+import { computed, reactive, ref, watch } from 'vue'
+import type { CleanupAction, DecisionRecord, Rule, RulePage } from '@shared/domain'
+import { call } from '../api'
+import AppIcon from '../components/AppIcon.vue'
+import Monogram from '../components/Monogram.vue'
+import { useDebounced } from '../composables/useDebounced'
+import { useNotifications } from '../stores/notifications'
+import { useSyncStore } from '../stores/sync'
+import { formatCount } from '../utils/format'
+
+const DAY_CHOICES = [3, 7, 14, 30, 60, 90, 180, 365]
+const notify = useNotifications()
+const sync = useSyncStore()
+
+const options = reactive({ action: null as CleanupAction | null, automatic: null as boolean | null })
+const search = ref('')
+const appliedSearch = useDebounced(search)
+const filter = computed(() => ({ ...options, search: appliedSearch.value }))
+const narrowed = computed(() => options.action !== null || options.automatic !== null || appliedSearch.value !== '')
+const page = ref<RulePage | null>(null)
+let latest = 0
+
+/** What is waiting for confirmation: one rule, or every match when `rule` is null. */
+const pending = ref<{ rule: Rule | null; count: number; due: number } | null>(null)
+const confirmDialog = ref<HTMLDialogElement>()
+
+const plural = (n: number, word: string) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`
+const nameOf = (r: Rule) => r.name || r.senderKey || '(no sender)'
+
+async function load() {
+  const request = ++latest
+  try {
+    const p = await call('rules:list', filter.value)
+    if (request === latest) page.value = p
+  } catch (err) {
+    if (request === latest) notify.error(err)
+  }
+}
+watch([filter, () => sync.revision], load, { immediate: true })
+
+async function setAutomatic(rule: Rule | null, automatic: boolean) {
+  confirmDialog.value?.close()
+  try {
+    const changed = await call('rules:setAutomatic', { filter: filter.value, senderKey: rule?.senderKey ?? null, automatic })
+    if (!rule) notify.success(`${plural(changed, 'rule')} ${automatic ? 'now automatic' : 'no longer automatic'}.`)
+  } catch (err) {
+    notify.error(err)
+  }
+  await load()
+}
+
+/** Turning a rule on can move a backlog at the next synchronisation, so say how much first. */
+function askToTurnOn(rule: Rule | null) {
+  if (rule && !rule.dueCount) return void setAutomatic(rule, true)
+  if (!page.value) return
+  pending.value = rule
+    ? { rule, count: 1, due: rule.dueCount }
+    : { rule: null, count: page.value.total - page.value.automaticCount, due: page.value.manualDueCount }
+  confirmDialog.value?.showModal()
+}
+
+function toggle(rule: Rule, event: Event) {
+  const box = event.target as HTMLInputElement
+  const wanted = box.checked
+  box.checked = rule.automatic // changes once it is stored
+  if (wanted) askToTurnOn(rule)
+  else void setAutomatic(rule, false)
+}
+
+async function change(rule: Rule, decision: CleanupAction | null, keepDays: number | null, done: string) {
+  try {
+    const previous = await call('cleanup:decide', { filter: { show: rule.action, groupBy: 'sender' }, key: rule.senderKey, decision, keepDays })
+    if (previous.length) notify.info(done, { action: { label: 'Undo', run: () => void undo(previous) } })
+  } catch (err) {
+    notify.error(err)
+  }
+  await load()
+}
+
+async function undo(previous: DecisionRecord[]) {
+  try {
+    await call('cleanup:restore', previous)
+  } catch (err) {
+    notify.error(err)
+  }
+  await load()
+}
+
+const setDays = (rule: Rule, event: Event) => {
+  const days = Number((event.target as HTMLSelectElement).value)
+  void change(rule, 'expire', days, `${nameOf(rule)}: bin after ${days} days.`)
+}
 </script>
 
 <template>
-  <PlannedFeature
-    summary="Rules will process email automatically, based on conditions you choose."
-    :features="['Match on sender, subject, age, size and more', 'Preview what a rule would affect before turning it on', 'Keep email from a sender only for as long as you need it']"
-  />
+  <div class="page">
+    <section class="panel flex-1" aria-label="Rules">
+      <div class="page-toolbar flex-wrap">
+        <input v-model="search" type="search" class="input input-sm w-64" maxlength="200" placeholder="Search senders" aria-label="Search senders" />
+        <select v-model="options.action" class="select select-sm w-44" aria-label="Rule">
+          <option :value="null">All rules</option>
+          <option value="trash">Bin everything</option>
+          <option value="expire">Bin after some days</option>
+          <option value="archive">Archive</option>
+        </select>
+        <select v-model="options.automatic" class="select select-sm w-44" aria-label="Automatic or not">
+          <option :value="null">Automatic or not</option>
+          <option :value="true">Automatic</option>
+          <option :value="false">Not automatic</option>
+        </select>
+        <div class="flex-1" />
+        <template v-if="page">
+          <button v-if="page.total > page.automaticCount" class="btn btn-sm" data-testid="all-on" @click="askToTurnOn(null)">Make {{ narrowed ? 'these' : 'all' }} {{ formatCount(page.total - page.automaticCount) }} automatic…</button>
+          <button v-if="page.automaticCount" class="btn btn-sm" data-testid="all-off" @click="setAutomatic(null, false)">Turn off {{ formatCount(page.automaticCount) }}</button>
+        </template>
+      </div>
+      <p class="px-4 pb-2 text-xs text-base-content/60">Your Cleanup Queue decisions that move email. Automatic ones are carried out after each synchronisation; the rest wait for Carry out. Flagged email always stays.</p>
+
+      <div v-if="page" class="page-body pb-3">
+        <table class="data-table table table-sm table-pin-rows table-fixed">
+          <thead>
+            <tr><th>Sender</th><th class="w-64">Rule</th><th class="w-32 text-right">Would move now</th><th class="w-28 text-center">Automatic</th><th class="w-12"><span class="sr-only">Remove</span></th></tr>
+          </thead>
+          <tbody>
+            <tr v-if="!page.rows.length">
+              <td colspan="5" class="py-8 text-center text-base-content/60">
+                <template v-if="narrowed">No rules match.</template>
+                <template v-else>No rules yet. Mark senders as Bin, Archive or Keep for a time in the <RouterLink to="/cleanup" class="link">Cleanup Queue</RouterLink>.</template>
+              </td>
+            </tr>
+            <tr v-for="r in page.rows" :key="r.senderKey" class="hoverable" data-rule>
+              <td :title="r.senderKey">
+                <div class="flex items-center gap-2">
+                  <Monogram :name="nameOf(r)" />
+                  <span class="truncate">{{ nameOf(r) }} <span v-if="r.name" class="ml-1 text-xs text-base-content/60">{{ r.senderKey }}</span></span>
+                </div>
+              </td>
+              <td>
+                <label v-if="r.action === 'expire'" class="flex items-center gap-2">Bin after
+                  <select class="select select-xs w-24" :value="r.keepDays" :aria-label="`Days to keep email from ${nameOf(r)}`" @change="setDays(r, $event)">
+                    <option v-for="n in DAY_CHOICES" :key="n" :value="n">{{ n }} days</option>
+                  </select>
+                </label>
+                <template v-else>{{ r.action === 'trash' ? 'Bin everything' : 'Archive from the inbox' }}</template>
+              </td>
+              <td class="num" :class="{ 'text-base-content/40': !r.dueCount }">{{ formatCount(r.dueCount) }}</td>
+              <td class="text-center"><input type="checkbox" class="toggle toggle-sm toggle-primary align-middle" :checked="r.automatic" :aria-label="`Automatic for ${nameOf(r)}`" @change="toggle(r, $event)" /></td>
+              <td><button class="btn btn-ghost btn-xs btn-square" title="Remove this rule and return the sender to review" :aria-label="`Remove the rule for ${nameOf(r)}`" @click="change(r, null, null, `${nameOf(r)} returned to review.`)"><AppIcon name="close" :size="14" /></button></td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="page.total > page.rows.length" class="px-2.5 pt-2 text-xs text-base-content/60">Showing {{ formatCount(page.rows.length) }} of {{ formatCount(page.total) }}. Search to find others.</p>
+      </div>
+    </section>
+
+    <dialog ref="confirmDialog" class="modal">
+      <div v-if="pending" class="modal-box max-w-lg text-sm">
+        <h3 class="text-base font-semibold">{{ pending.rule ? `Make the rule for ${nameOf(pending.rule)} automatic?` : `Make ${plural(pending.count, 'rule')} automatic?` }}</h3>
+        <p v-if="pending.due" class="mt-2">The next synchronisation will move about {{ plural(pending.due, 'message') }} on your mail server, without asking again.</p>
+        <p class="mt-2 text-base-content/70">Later email is handled after each synchronisation. Every automatic move is listed under Carry out in the Cleanup Queue, where you can put it back. Doing so turns automatic off for those senders.</p>
+        <div class="modal-action">
+          <button class="btn btn-ghost btn-sm" @click="confirmDialog?.close()">Cancel</button>
+          <button class="btn btn-primary btn-sm" data-testid="confirm-automatic" @click="setAutomatic(pending.rule, true)">Make automatic</button>
+        </div>
+      </div>
+    </dialog>
+  </div>
 </template>

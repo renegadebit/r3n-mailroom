@@ -4,6 +4,7 @@ import { migration002 } from './migrations/002_message_copies'
 import { migration003 } from './migrations/003_sender_decisions'
 import { migration004 } from './migrations/004_timed_decisions'
 import { migration005 } from './migrations/005_cleanup_runs'
+import { migration006 } from './migrations/006_automatic_rules'
 
 export interface Migration {
   version: number
@@ -13,7 +14,7 @@ export interface Migration {
 }
 
 /** Ordered list of all migrations. Append only: never edit a released migration. */
-export const MIGRATIONS: readonly Migration[] = [migration001, migration002, migration003, migration004, migration005]
+export const MIGRATIONS: readonly Migration[] = [migration001, migration002, migration003, migration004, migration005, migration006]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0
 

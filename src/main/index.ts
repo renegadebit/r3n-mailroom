@@ -175,7 +175,7 @@ if (!isSmokeTest && !app.requestSingleInstanceLock()) {
     event.preventDefault()
     // Longer than a batch normally takes: an interrupted move could not be put back from here.
     const giveUp = new Promise<void>((resolve) => setTimeout(resolve, context!.services.cleanup.status()?.state === 'running' ? 15_000 : 3000))
-    context.services.cleanup.stop()
+    context.services.cleanup.shutDown()
     void Promise.race([context.services.sync.stopAll(), giveUp]).finally(() => {
       stopped = true
       app.quit()

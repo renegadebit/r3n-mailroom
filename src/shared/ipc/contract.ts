@@ -4,7 +4,7 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, SenderRow, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, SyncStatus } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
@@ -19,6 +19,8 @@ import {
   folderIdSchema,
   idInputSchema,
   messageQuerySchema,
+  ruleAutomaticSchema,
+  ruleFilterSchema,
   senderQuerySchema,
   settingsUpdateSchema
 } from '../schemas'
@@ -71,7 +73,10 @@ export const ipcContract = {
   'cleanup:status': def<CleanupStatus | null>()(none),
   'cleanup:runs': def<CleanupRun[]>()(none),
   /** Moves the email of an earlier run back to where it was. */
-  'cleanup:putBack': def<CleanupStatus>()(cleanupRunIdSchema)
+  'cleanup:putBack': def<CleanupStatus>()(cleanupRunIdSchema),
+  'rules:list': def<RulePage>()(ruleFilterSchema),
+  /** Automatic rules move email after each synchronisation. Returns how many changed. */
+  'rules:setAutomatic': def<number>()(ruleAutomaticSchema)
 } satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
 
 export type IpcContract = typeof ipcContract

@@ -49,9 +49,9 @@ export function createCleanupRepository(db: Db) {
      SELECT x.decision, COUNT(*) AS senderCount, SUM(s.messages) AS messageCount, SUM(s.size) AS totalSize
      FROM s JOIN senders x ON x.sender_key = s.sender_key GROUP BY x.decision`
   )
-  const getDecision = db.prepare<[string], Omit<DecisionRecord, 'senderKey'>>(`SELECT decision, keep_days AS keepDays FROM senders WHERE sender_key = ?`)
+  const getDecision = db.prepare<[string], { decision: CleanupDecision | null; keepDays: number | null; automatic: number }>(`SELECT decision, keep_days AS keepDays, automatic FROM senders WHERE sender_key = ?`)
   const setDecision = db.prepare(
-    `UPDATE senders SET decision = @decision, keep_days = @keepDays, decided_at = CASE WHEN @decision IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
+    `UPDATE senders SET decision = @decision, keep_days = @keepDays, automatic = @automatic, decided_at = CASE WHEN @decision IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
      WHERE sender_key = @senderKey`
   )
 
@@ -106,13 +106,16 @@ export function createCleanupRepository(db: Db) {
     }
   }
 
-  const apply = db.transaction((entries: DecisionRecord[]): DecisionRecord[] => {
+  /** Without `automatic`, a rule stays automatic only while it keeps doing the same thing. */
+  const apply = db.transaction((entries: (Omit<DecisionRecord, 'automatic'> & { automatic?: boolean })[]): DecisionRecord[] => {
     const previous: DecisionRecord[] = []
-    for (const { senderKey, decision, keepDays } of entries) {
+    for (const { senderKey, decision, keepDays, automatic } of entries) {
       const before = getDecision.get(senderKey)
-      if (!before || (before.decision === decision && before.keepDays === keepDays)) continue
-      previous.push({ senderKey, ...before })
-      setDecision.run({ senderKey, decision, keepDays })
+      if (!before) continue
+      const auto = automatic ?? (before.automatic === 1 && before.decision === decision)
+      if (before.decision === decision && before.keepDays === keepDays && (before.automatic === 1) === auto) continue
+      previous.push({ senderKey, ...before, automatic: before.automatic === 1 })
+      setDecision.run({ senderKey, decision, keepDays, automatic: auto ? 1 : 0 })
     }
     return previous
   })
