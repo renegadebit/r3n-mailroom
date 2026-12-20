@@ -44,7 +44,7 @@ export function serveEngine(engine: MailEngine, port: Port): void {
         send({ type: 'sink', id, method, args })
       })
     return {
-      opened: async (folder) => void (await forward('opened', folder)),
+      opened: (folder) => forward('opened', folder) as Promise<number>,
       flags: (batch) => forward('flags', batch) as Promise<number[]>,
       flagsComplete: async (missing) => void (await forward('flagsComplete', missing)),
       messages: async (batch, skipped) => void (await forward('messages', batch, skipped))

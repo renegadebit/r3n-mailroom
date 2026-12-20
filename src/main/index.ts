@@ -12,6 +12,7 @@ import { dispatch } from './ipc/registry'
 import { createLogger, type Logger } from './log'
 import { osCipher } from './osCipher'
 import { runSmokeTest } from './smoke'
+import { createTray, type AppTray } from './tray'
 import { loadWindowState, trackWindowState } from './windowState'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -22,6 +23,7 @@ let db: Db | null = null
 let mainWindow: BrowserWindow | null = null
 let engine: MailEngine | null = null
 let context: AppContext | null = null
+let tray: AppTray | null = null
 
 function databasePath(): string {
   return process.env.R3N_DB_PATH || join(app.getPath('userData'), 'r3n-mailroom.sqlite')
@@ -128,20 +130,32 @@ function createWindow(): BrowserWindow {
     event.preventDefault()
   })
 
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
+
   if (rendererUrl) void win.loadURL(rendererUrl)
   else void win.loadFile(join(here, '../renderer/index.html'))
 
   return win
 }
 
+/** Bring the window back, or make a new one if it was closed to the notification area. */
+function openWindow(): void {
+  if (!mainWindow) {
+    mainWindow = createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
 if (!isSmokeTest && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    if (context) openWindow()
   })
 
   void app.whenReady().then(() => {
@@ -158,23 +172,42 @@ if (!isSmokeTest && !app.requestSingleInstanceLock()) {
     registerIpc(db)
     mainWindow = createWindow()
     if (isSmokeTest) runSmokeTest(mainWindow)
+    else {
+      try {
+        tray = createTray({ open: openWindow, checkNow: () => void context?.services.autoSync.checkNow(), quit: () => app.quit() })
+      } catch (err) {
+        // Without an icon there would be no way back, so closing the window then quits.
+        logger.error('The notification area icon could not be created', err)
+      }
+      context?.services.autoSync.start()
+    }
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow()
+      openWindow()
     })
   })
 
+  let quitting = false
+  // The window is really closed, not hidden, so nothing but the main process stays in memory.
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    const settings = context?.repos.settings
+    if (!quitting && tray && settings?.getAll().keepInTray) {
+      if (!settings.getAll().trayExplained) {
+        tray.explain()
+        settings.update({ trayExplained: true })
+      }
+    } else if (process.platform !== 'darwin' || quitting) app.quit()
   })
 
   // Let a synchronisation or move finish its current batch before the database closes.
   let stopped = false
   app.on('before-quit', (event) => {
+    quitting = true
     if (stopped || !context) return
     event.preventDefault()
     // Longer than a batch normally takes: an interrupted move could not be put back from here.
     const giveUp = new Promise<void>((resolve) => setTimeout(resolve, context!.services.cleanup.status()?.state === 'running' ? 15_000 : 3000))
+    context.services.autoSync.stop()
     context.services.cleanup.shutDown()
     void Promise.race([context.services.sync.stopAll(), giveUp]).finally(() => {
       stopped = true
@@ -182,6 +215,7 @@ if (!isSmokeTest && !app.requestSingleInstanceLock()) {
     })
   })
   app.on('will-quit', () => {
+    tray?.destroy()
     engine?.close()
     db?.close()
     db = null

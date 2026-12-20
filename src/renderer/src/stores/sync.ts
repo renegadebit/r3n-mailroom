@@ -30,7 +30,8 @@ export const useSyncStore = defineStore('sync', () => {
       changed()
       // The account may just have been removed, in which case there is nothing to reload.
       if (accounts.accounts.some((a) => a.id === status.accountId)) void accounts.loadFolders(status.accountId).catch(() => {})
-      if (status.state === 'error') notify.error(`${status.accountName} · ${status.folderPath}: ${status.error}`)
+      // Being offline for a while should not raise a message every few minutes.
+      if (status.state === 'error' && !status.automatic) notify.error(`${status.accountName} · ${status.folderPath}: ${status.error}`)
     } else if (status.phase === 'downloading' && Date.now() - lastRefresh > REFRESH_MS) changed()
   }
 

@@ -126,21 +126,23 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
             if (signal.aborted || !client.usable) throw err
             throw new EngineError('folder', `The folder “${cleanText(path, 200)}” could not be opened. Refresh the folder list and try again.`)
           })
-          await sink.opened({ uidValidity: Number(box.uidValidity), messageCount: box.exists })
+          const from = await sink.opened({ uidValidity: Number(box.uidValidity), messageCount: box.exists })
 
           // Only Gmail's ids mean one message in several folders; OBJECTID ids also match real copies.
           const emailId = client.capabilities.has('X-GM-EXT-1') && !client.capabilities.has('OBJECTID')
 
-          // Pass 1: UIDs and flags of everything. Finds new, changed and removed messages, and
+          // Pass 1: UIDs and flags of everything, or of what is new. Finds new, changed and removed messages, and
           // anything an earlier interrupted run left out.
           const missing: number[] = []
-          if (box.exists > 0) {
+          if (box.exists > 0 && box.uidNext > from) {
             let batch: RemoteFlags[] = []
             const flush = async () => {
               if (batch.length) for (const uid of await sink.flags(batch)) missing.push(uid)
               batch = []
             }
-            for await (const msg of client.fetch('1:*', { uid: true, flags: true, emailId }, { uid: true })) {
+            for await (const msg of client.fetch(`${from}:*`, { uid: true, flags: true, emailId }, { uid: true })) {
+              // `*` is the last message, so a range past the end still returns that one.
+              if (msg.uid < from) continue
               batch.push(toFlags(msg))
               if (batch.length >= flagBatch) await flush()
             }

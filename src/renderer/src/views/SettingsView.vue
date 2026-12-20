@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ThemePreference } from '@shared/domain'
+import { AUTO_SYNC_MINUTES, type AutoSyncMinutes, type ThemePreference } from '@shared/domain'
 import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import { useAppStore } from '../stores/app'
@@ -30,6 +30,21 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
             {{ t.label }}
           </button>
         </div>
+      </section>
+
+      <section v-if="app.settings" class="panel block p-4">
+        <h2 class="mb-2 font-semibold">New email</h2>
+        <label class="flex items-center gap-3">Check for new email
+          <select class="select select-sm w-48" :value="app.settings.autoSyncMinutes" @change="app.update({ autoSyncMinutes: Number(($event.target as HTMLSelectElement).value) as AutoSyncMinutes })">
+            <option v-for="n in AUTO_SYNC_MINUTES" :key="n" :value="n">{{ n === 0 ? 'Only when I synchronise' : n === 60 ? 'Every hour' : `Every ${n} minutes` }}</option>
+          </select>
+        </label>
+        <p class="mt-1 text-xs text-base-content/60">Also when Mailroom starts, in folders you have synchronised before. Only new email is read, plus a full check once a day. Automatic rules are carried out afterwards.</p>
+        <label class="mt-3 flex cursor-pointer items-center gap-2">
+          <input type="checkbox" class="checkbox checkbox-sm checkbox-primary" :checked="app.settings.keepInTray" @change="app.update({ keepInTray: ($event.target as HTMLInputElement).checked })" />
+          Keep running in the notification area when the window is closed
+        </label>
+        <p class="mt-1 text-xs text-base-content/60">Click the icon beside the clock to open Mailroom again, or right-click it to quit.</p>
       </section>
 
       <section class="panel block p-4">

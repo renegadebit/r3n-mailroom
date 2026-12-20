@@ -11,6 +11,9 @@ export interface SyncTarget {
   uidValidity: number
 }
 
+/** Changes to older mail, made elsewhere, show up at least this often. */
+const FULL_SYNC_HOURS = 24
+
 /**
  * Write side of a synchronisation. Only one folder is synchronised at a time, so one
  * temporary table of the UIDs seen on the server is enough.
@@ -19,6 +22,11 @@ export function createSyncRepository(db: Db) {
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS sync_seen (uid INTEGER PRIMARY KEY)`)
   const clearSeen = db.prepare(`DELETE FROM sync_seen`)
   const addSeen = db.prepare<[number]>(`INSERT OR IGNORE INTO sync_seen (uid) VALUES (?)`)
+  const checkpoint = db.prepare<[number, number], number>(
+    `SELECT checked_uid FROM folders WHERE id = ? AND uid_validity = ? AND checked_uid IS NOT NULL
+       AND full_synced_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${FULL_SYNC_HOURS} hours')`
+  ).pluck()
+  const forgetCheckpoint = db.prepare(`UPDATE folders SET checked_uid = NULL, full_synced_at = NULL WHERE id = ? AND uid_validity IS NOT ?`)
   const setOpened = db.prepare(`UPDATE folders SET uid_validity = ?, message_count = ? WHERE id = ?`)
   const deleteStale = db.prepare(`DELETE FROM messages WHERE folder_id = ? AND uid_validity <> ?`)
   const findByUid = db.prepare<[number, number, number], { id: number; is_read: number; is_flagged: number; email_id: string | null }>(
@@ -43,14 +51,18 @@ export function createSyncRepository(db: Db) {
   const addSender = db.prepare(`INSERT OR IGNORE INTO senders (sender_key, organisation) VALUES (?, ?)`)
   const finish = db.prepare(
     `UPDATE folders SET last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+       full_synced_at = CASE WHEN @full THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE full_synced_at END,
+       checked_uid = MAX(COALESCE(checked_uid, 0), COALESCE((SELECT MAX(uid) FROM sync_seen), 0)),
        unread_count = (SELECT COUNT(*) FROM messages WHERE folder_id = @id AND is_read = 0) WHERE id = @id`
   )
 
-  const beginTx = db.transaction((target: SyncTarget, messageCount: number): number => {
+  const beginTx = db.transaction((target: SyncTarget, messageCount: number, newOnly: boolean) => {
     clearSeen.run()
+    forgetCheckpoint.run(target.folderId, target.uidValidity)
+    const checked = newOnly ? checkpoint.get(target.folderId, target.uidValidity) : undefined
     const removed = deleteStale.run(target.folderId, target.uidValidity).changes
     setOpened.run(target.uidValidity, messageCount, target.folderId)
-    return removed
+    return { removed, fromUid: checked === undefined ? 1 : checked + 1 }
   })
 
   const applyFlagsTx = db.transaction((target: SyncTarget, batch: RemoteFlags[]) => {
@@ -92,13 +104,17 @@ export function createSyncRepository(db: Db) {
   })
 
   return {
-    /** Returns how many local messages were dropped because the server renumbered the folder (new UIDVALIDITY). */
-    begin: (target: SyncTarget, messageCount: number): number => beginTx(target, messageCount),
+    /**
+     * `removed` counts local messages dropped because the server renumbered the folder (new
+     * UIDVALIDITY). `fromUid` is where to start: 1, unless `newOnly` and a recent full
+     * synchronisation make it safe to skip what has been seen.
+     */
+    begin: (target: SyncTarget, messageCount: number, newOnly = false): { removed: number; fromUid: number } => beginTx(target, messageCount, newOnly),
     applyFlags: (target: SyncTarget, batch: RemoteFlags[]) => applyFlagsTx(target, batch),
     /** Only call once every UID on the server has been through applyFlags. */
     removeUnseen: (folderId: number): number => deleteUnseen.run(folderId).changes,
     insertBatch: (target: SyncTarget, batch: RemoteMessage[]): number => insertBatchTx(target, batch),
-    finish: (folderId: number): void => void finish.run({ id: folderId })
+    finish: (folderId: number, full = true): void => void finish.run({ id: folderId, full: full ? 1 : 0 })
   }
 }
 export type SyncRepository = ReturnType<typeof createSyncRepository>

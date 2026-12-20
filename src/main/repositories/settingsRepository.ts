@@ -2,7 +2,7 @@ import type { AppSettings } from '@shared/domain'
 import type { SettingsUpdate } from '@shared/schemas'
 import type { Db } from '../db/connection'
 
-export const DEFAULT_SETTINGS: AppSettings = { theme: 'system', sidebarCollapsed: false, messagesPerPage: 100 }
+export const DEFAULT_SETTINGS: AppSettings = { theme: 'system', sidebarCollapsed: false, messagesPerPage: 100, autoSyncMinutes: 15, keepInTray: true, trayExplained: false }
 
 export function createSettingsRepository(db: Db) {
   const selectAll = db.prepare<[], { key: string; value: string }>(`SELECT key, value FROM settings`)

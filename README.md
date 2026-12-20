@@ -10,13 +10,14 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 
 - Add, edit, test and remove any number of IMAP accounts, over TLS or required STARTTLS.
 - List an account's folders with message and unread counts.
-- Synchronise message details from the folders you choose, with progress and cancel.
+- Synchronise message details from the folders you choose, with progress and cancel. New mail is then checked for at start and every 15 minutes, which you can change or turn off.
+- Keep running in the notification area when the window is closed.
 - **Inbox**: search, sort, filter and page through synchronised messages.
 - **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
 - **Rules**: the decisions that move email, as a list. Change or remove them, and make any of them automatic so it is carried out after each synchronisation. None are automatic unless you turn them on.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
-**Not built yet**: rules that are not about one sender, reading message bodies, sending email, and automatic or background synchronisation.
+**Not built yet**: rules that are not about one sender, reading message bodies and sending email.
 
 **Mailroom never deletes email.** Everything is read-only except carrying out Cleanup Queue decisions, which moves messages to the account's own bin or archive folder after you confirm or when you have made a rule automatic.
 
@@ -43,6 +44,8 @@ Electron downloads its own binary the first time it runs.
 | `npm run dist` | Build a Windows installer in `release/` (unsigned) |
 | `npm run smoke:packaged` | Run the same check on the packaged app |
 | `npx electron scripts/make-icons.cjs` | Regenerate icons from `resources/r3n-mailroom-icon.svg` |
+
+Closing the window leaves the app running, also under `npm run dev`. Quit from its icon in the notification area, or turn that off in Settings.
 
 Set `R3N_DB_PATH` to an absolute path to use a separate development database.
 
@@ -89,6 +92,8 @@ Folders synchronise one at a time. Each run:
 1. Opens the folder with `EXAMINE`, which is read-only. If its UIDVALIDITY has changed, the old UIDs mean nothing, so the local copy of that folder is dropped.
 2. Reads the UID and flags of every message. This updates read and flagged status, removes messages that are gone from the server, and finds which ones are missing locally.
 3. Downloads details of the missing messages, newest first, in batches of 200. Each batch is stored before the next is requested.
+
+An automatic run skips messages it has already seen, so it reads only new mail. Changes to older mail made elsewhere, such as reading or deleting it, appear with the next full run: when you choose **Synchronise**, or at least every 24 hours while automatic checks are on.
 
 Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot create duplicates. A run that is cancelled or loses its connection keeps what it stored, and the next run fetches the rest. Bodies and attachments are never downloaded; attachment counts come from the message structure.
 

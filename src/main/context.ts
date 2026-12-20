@@ -11,6 +11,7 @@ import { createRuleRepository } from './repositories/ruleRepository'
 import { createSettingsRepository } from './repositories/settingsRepository'
 import { createSyncRepository } from './repositories/syncRepository'
 import { createAccountService } from './services/accountService'
+import { createAutoSyncService } from './services/autoSyncService'
 import { createCleanupService } from './services/cleanupService'
 import { createCredentialService, type SecretCipher } from './services/credentialService'
 import { createJobQueue } from './services/jobQueue'
@@ -49,9 +50,10 @@ export function createAppContext(db: Db, options: ContextOptions) {
     logger
   })
   const cleanup = createCleanupService({ accounts, moves, credentials, engine, sync, queue, onProgress: onCleanupProgress, logger })
+  const settings = createSettingsRepository(db)
   return {
     repos: {
-      settings: createSettingsRepository(db),
+      settings,
       messages: createMessageRepository(db),
       dashboard: createDashboardRepository(db),
       cleanup: createCleanupRepository(db),
@@ -60,6 +62,7 @@ export function createAppContext(db: Db, options: ContextOptions) {
     services: {
       sync,
       cleanup,
+      autoSync: createAutoSyncService({ settings, accounts, folders, sync, cleanup }),
       accounts: createAccountService({ db, accounts, folders, credentials, engine, sync, cleanup })
     }
   }

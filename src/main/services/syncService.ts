@@ -23,6 +23,8 @@ interface Job {
   status: SyncStatus
   abort: AbortController
   finished: Promise<void>
+  /** The user asked for this folder while an automatic run was busy with it. */
+  again: boolean
 }
 
 const PROGRESS_INTERVAL_MS = 150
@@ -32,7 +34,8 @@ export function createSyncService({ accounts, folders, store, credentials, engin
   /** The latest job of each folder, kept after it ends so the outcome stays visible. */
   const jobs = new Map<number, Job>()
 
-  async function run({ status, abort }: Job): Promise<void> {
+  async function run(job: Job): Promise<void> {
+    const { status, abort } = job
     let lastSent = 0
     const report = (force = false) => {
       const now = Date.now()
@@ -45,6 +48,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
       return report(true)
     }
 
+    let full = true
     /** A local failure (disk full, say) must not be reported as a server problem. */
     let storeError: unknown
     const guard = <A extends unknown[], R>(write: (...args: A) => R) =>
@@ -72,10 +76,15 @@ export function createSyncService({ accounts, folders, store, credentials, engin
       const sink: SyncSink = {
         opened: guard((opened) => {
           target.uidValidity = opened.uidValidity
-          status.removed += store.begin(target, opened.messageCount)
-          status.phase = 'checking'
-          status.total = opened.messageCount
-          report(true)
+          const { removed, fromUid } = store.begin(target, opened.messageCount, status.automatic)
+          status.removed += removed
+          full = fromUid === 1
+          if (full) {
+            status.phase = 'checking'
+            status.total = opened.messageCount
+            report(true)
+          }
+          return fromUid
         }),
         flags: guard((batch) => {
           const { missing, updated } = store.applyFlags(target, batch)
@@ -85,7 +94,8 @@ export function createSyncService({ accounts, folders, store, credentials, engin
           return missing
         }),
         flagsComplete: guard((missing) => {
-          status.removed += store.removeUnseen(target.folderId)
+          // Otherwise older messages were not looked at, which says nothing about them.
+          if (full) status.removed += store.removeUnseen(target.folderId)
           status.phase = 'downloading'
           status.processed = 0
           status.total = missing
@@ -99,7 +109,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
         })
       }
       await engine.syncFolder({ host, port, security, username, password }, folder.path, sink, abort.signal)
-      store.finish(folder.id)
+      store.finish(folder.id, full)
       status.state = 'done'
     } catch (err) {
       if (abort.signal.aborted) status.state = 'cancelled'
@@ -118,11 +128,20 @@ export function createSyncService({ accounts, folders, store, credentials, engin
 
   const isActive = (accountId: number) => [...jobs.values()].some((j) => j.status.accountId === accountId && isSyncActive(j.status))
 
-  return {
-    /** Queue a folder. Asking again while it is queued or running returns the existing job. */
-    start(folderId: number): SyncStatus {
+  const service = {
+    /**
+     * Queue a folder. Asking again while it is queued or running returns the existing job, but
+     * the user always gets a full synchronisation, which an automatic one may not be.
+     */
+    start(folderId: number, { automatic = false } = {}): SyncStatus {
       const existing = jobs.get(folderId)
-      if (existing && isSyncActive(existing.status)) return { ...existing.status }
+      if (existing && isSyncActive(existing.status)) {
+        if (!automatic && existing.status.automatic) {
+          if (existing.status.state === 'queued') existing.status.automatic = false
+          else existing.again = true
+        }
+        return { ...existing.status }
+      }
       const folder = folders.get(folderId)
       const account = folder && accounts.get(folder.accountId)
       if (!folder || !account) throw notFound('Folder', folderId)
@@ -133,6 +152,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
         accountId: account.id,
         accountName: account.name,
         folderPath: folder.path,
+        automatic,
         state: 'queued',
         phase: 'connecting',
         processed: 0,
@@ -143,8 +163,11 @@ export function createSyncService({ accounts, folders, store, credentials, engin
         skipped: 0,
         error: null
       }
-      const job: Job = { status, abort: new AbortController(), finished: Promise.resolve() }
-      job.finished = queue.run(() => run(job))
+      const job: Job = { status, abort: new AbortController(), finished: Promise.resolve(), again: false }
+      job.finished = queue.run(async () => {
+        await run(job)
+        if (job.again && !job.abort.signal.aborted) service.start(folderId)
+      })
       jobs.set(folderId, job)
       onProgress({ ...status })
       return { ...status }
@@ -171,5 +194,6 @@ export function createSyncService({ accounts, folders, store, credentials, engin
       await queue.idle()
     }
   }
+  return service
 }
 export type SyncService = ReturnType<typeof createSyncService>

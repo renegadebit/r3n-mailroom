@@ -13,7 +13,16 @@ export interface AppSettings {
   theme: ThemePreference
   sidebarCollapsed: boolean
   messagesPerPage: PageSize
+  /** Check for new email this often, and when the app starts. 0 for never. */
+  autoSyncMinutes: AutoSyncMinutes
+  /** Closing the window leaves the app running in the notification area. */
+  keepInTray: boolean
+  /** The user has been told about the above. */
+  trayExplained: boolean
 }
+
+export const AUTO_SYNC_MINUTES = [0, 5, 15, 30, 60] as const
+export type AutoSyncMinutes = (typeof AUTO_SYNC_MINUTES)[number]
 
 export interface AppInfo {
   appName: string
@@ -117,6 +126,8 @@ export interface SyncStatus {
   accountId: number
   accountName: string
   folderPath: string
+  /** Started by the app, not the user. Usually reads only new mail. */
+  automatic: boolean
   state: SyncState
   phase: 'connecting' | 'checking' | 'downloading'
   /** Progress within the current phase. */

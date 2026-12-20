@@ -24,7 +24,7 @@ describe('database', () => {
 
   it('remembers settings', () => {
     const { settings } = makeContext().repos
-    expect(settings.getAll()).toEqual({ theme: 'system', sidebarCollapsed: false, messagesPerPage: 100 })
+    expect(settings.getAll()).toEqual({ theme: 'system', sidebarCollapsed: false, messagesPerPage: 100, autoSyncMinutes: 15, keepInTray: true, trayExplained: false })
     expect(settings.update({ theme: 'dark' }).theme).toBe('dark')
   })
 })

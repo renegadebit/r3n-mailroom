@@ -55,11 +55,11 @@ export interface RemoteMessage extends RemoteFlags {
  * sending more, so a slow disk slows the download rather than filling memory.
  */
 export interface SyncSink {
-  /** The folder is open. Called once, before anything else. */
-  opened(folder: OpenedFolder): Promise<void>
+  /** The folder is open. Called once, before anything else. Returns the lowest UID to check: 1 for all. */
+  opened(folder: OpenedFolder): Promise<number>
   /** Flags of messages on the server. Returns the UIDs that are not stored yet. */
   flags(batch: RemoteFlags[]): Promise<number[]>
-  /** Every message on the server has now been reported through `flags`. */
+  /** Every message from that UID up has now been reported through `flags`. */
   flagsComplete(missing: number): Promise<void>
   /** Details of messages requested by `flags`. `skipped` counts those that could not be read. */
   messages(batch: RemoteMessage[], skipped: number): Promise<void>

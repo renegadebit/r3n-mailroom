@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CLEANUP_ACTIONS, CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
+import { AUTO_SYNC_MINUTES, CLEANUP_ACTIONS, CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
 
 const id = z.number().int().positive()
 // eslint-disable-next-line no-control-regex
@@ -13,6 +13,9 @@ export const folderIdSchema = z.object({ folderId: id }).strict()
 export const settingsUpdateSchema = z
   .object({
     theme: z.enum(['light', 'dark', 'system']),
+    autoSyncMinutes: z.literal(AUTO_SYNC_MINUTES),
+    keepInTray: z.boolean(),
+    trayExplained: z.boolean(),
     sidebarCollapsed: z.boolean(),
     messagesPerPage: z.union(PAGE_SIZES.map((n) => z.literal(n)))
   })
