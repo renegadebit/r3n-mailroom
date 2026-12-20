@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createAutoSyncService } from '../src/main/services/autoSyncService'
 import { cleanupDecideSchema, ruleFilterSchema } from '../src/shared/schemas'
 import { generateMessages, rawMessage } from './imapServer.mjs'
 import { until } from './helpers'
@@ -80,6 +81,31 @@ describe('automatic synchronisation', () => {
     t.repos.settings.update({ autoSyncMinutes: 0 })
     autoSync.tick(500 * MINUTE)
     expect(started()).toHaveLength(3)
+  })
+
+  it('can wait for the network before the first check', () => {
+    vi.useFakeTimers()
+    try {
+      const list = vi.fn(() => [])
+      const stub = { settings: { getAll: () => ({ autoSyncMinutes: 15 }) }, accounts: { list }, sync: { status: () => [] }, cleanup: { status: () => null } }
+      const make = () => createAutoSyncService(stub as unknown as Parameters<typeof createAutoSyncService>[0])
+      const service = make()
+      service.start(MINUTE)
+      vi.advanceTimersByTime(MINUTE - 1)
+      expect(list).toHaveBeenCalledTimes(0)
+      vi.advanceTimersByTime(1)
+      expect(list).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(15 * MINUTE)
+      expect(list).toHaveBeenCalledTimes(2)
+      service.stop()
+      const stopped = make()
+      stopped.start(MINUTE)
+      stopped.stop()
+      vi.advanceTimersByTime(60 * MINUTE)
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('lets automatic rules handle new mail', async () => {

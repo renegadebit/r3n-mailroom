@@ -12,6 +12,7 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - List an account's folders with message and unread counts.
 - Synchronise message details from the folders you choose, with progress and cancel. New mail is then checked for at start and every 15 minutes, which you can change or turn off.
 - Keep running in the notification area when the window is closed.
+- Start with Windows, in the notification area (installed app only, off by default).
 - **Inbox**: search, sort, filter and page through synchronised messages.
 - **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
 - **Rules**: the decisions that move email, as a list. Change or remove them, and make any of them automatic so it is carried out after each synchronisation. None are automatic unless you turn them on.
@@ -45,7 +46,7 @@ Electron downloads its own binary the first time it runs.
 | `npm run smoke:packaged` | Run the same check on the packaged app |
 | `npx electron scripts/make-icons.cjs` | Regenerate icons from `resources/r3n-mailroom-icon.svg` |
 
-Closing the window leaves the app running, also under `npm run dev`. Quit from its icon in the notification area, or turn that off in Settings.
+Closing the window leaves the app running, also under `npm run dev`. Quit from its icon in the notification area, or turn that off in Settings. The installed app and `npm run dev` share the same data and only one can run at a time, so quit one before starting the other.
 
 Set `R3N_DB_PATH` to an absolute path to use a separate development database.
 
@@ -138,7 +139,7 @@ Message details such as senders and subjects are **not** encrypted in the databa
 
 ## Local data
 
-On Windows everything is in `%APPDATA%\R3N Mailroom`: the database `r3n-mailroom.sqlite`, `logs/` and the window position. Uninstalling keeps this folder. Logs record errors, not email.
+On Windows everything is in `%APPDATA%\R3N Mailroom`: the database `r3n-mailroom.sqlite`, `logs/` and the window position. Uninstalling keeps this folder. The only thing stored elsewhere is the entry for starting with Windows, which uninstalling removes. Logs record errors, not email.
 
 ## Licence
 

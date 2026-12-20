@@ -24,6 +24,12 @@ export interface AppSettings {
 export const AUTO_SYNC_MINUTES = [0, 5, 15, 30, 60] as const
 export type AutoSyncMinutes = (typeof AUTO_SYNC_MINUTES)[number]
 
+/** Whether Windows starts the app at sign-in. Not available in a copy run from the project. */
+export interface StartupState {
+  available: boolean
+  enabled: boolean
+}
+
 export interface AppInfo {
   appName: string
   version: string

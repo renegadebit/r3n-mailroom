@@ -41,11 +41,16 @@ export function createAutoSyncService({ settings, accounts, folders, sync, clean
   return {
     checkNow,
     tick,
-    start(): void {
-      tick()
-      timer = setInterval(tick, TICK_MS)
+    /** The delay gives the network time to connect when Windows has just started. */
+    start(delayMs = 0): void {
+      const begin = (): void => {
+        tick()
+        timer = setInterval(tick, TICK_MS)
+      }
+      if (delayMs) timer = setTimeout(begin, delayMs)
+      else begin()
     },
-    stop: (): void => clearInterval(timer)
+    stop: (): void => clearTimeout(timer)
   }
 }
 export type AutoSyncService = ReturnType<typeof createAutoSyncService>

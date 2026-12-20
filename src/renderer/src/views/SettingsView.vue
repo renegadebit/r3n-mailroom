@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AUTO_SYNC_MINUTES, type AutoSyncMinutes, type ThemePreference } from '@shared/domain'
+import { onMounted, ref } from 'vue'
+import { AUTO_SYNC_MINUTES, type AutoSyncMinutes, type StartupState, type ThemePreference } from '@shared/domain'
 import { call } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import { useAppStore } from '../stores/app'
@@ -13,6 +14,18 @@ const themes: { value: ThemePreference; label: string }[] = [
   { value: 'dark', label: 'Dark' }
 ]
 const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(channel).catch(notify.error)
+
+const startup = ref<StartupState | null>(null)
+onMounted(() => call('app:getStartup').then((s) => (startup.value = s), notify.error))
+async function setStartup(box: HTMLInputElement): Promise<void> {
+  try {
+    startup.value = await call('app:setStartup', { enabled: box.checked })
+    if (startup.value.enabled !== box.checked) notify.error(new Error('Windows did not accept the change. Check Startup apps in Windows Settings.'))
+  } catch (err) {
+    notify.error(err)
+  }
+  box.checked = startup.value?.enabled ?? false
+}
 </script>
 
 <template>
@@ -45,6 +58,13 @@ const open = (channel: 'app:openDataFolder' | 'app:openLogFolder') => void call(
           Keep running in the notification area when the window is closed
         </label>
         <p class="mt-1 text-xs text-base-content/60">Click the icon beside the clock to open Mailroom again, or right-click it to quit.</p>
+        <template v-if="startup && app.info?.platform === 'win32'">
+          <label class="mt-3 flex items-center gap-2" :class="startup.available ? 'cursor-pointer' : 'text-base-content/60'">
+            <input type="checkbox" class="checkbox checkbox-sm checkbox-primary" data-testid="startup" :disabled="!startup.available" :checked="startup.enabled" @change="setStartup($event.target as HTMLInputElement)" />
+            Start with Windows, in the notification area
+          </label>
+          <p class="mt-1 text-xs text-base-content/60">{{ startup.available ? 'No window opens. New email is checked about a minute after you sign in.' : 'Only in the installed app. This copy runs from the project folder.' }}</p>
+        </template>
       </section>
 
       <section class="panel block p-4">

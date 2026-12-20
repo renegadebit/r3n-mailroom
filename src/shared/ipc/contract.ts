@@ -4,7 +4,7 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, StartupState, SyncStatus } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
@@ -44,6 +44,8 @@ export const ipcContract = {
   'app:logError': def<void>()(
     z.object({ source: z.string().max(100), message: z.string().max(2000), stack: z.string().max(8000).nullable() }).strict()
   ),
+  'app:getStartup': def<StartupState>()(none),
+  'app:setStartup': def<StartupState>()(z.object({ enabled: z.boolean() }).strict()),
   'settings:get': def<AppSettings>()(none),
   'settings:update': def<AppSettings>()(settingsUpdateSchema),
   'dashboard:summary': def<DashboardSummary>()(none),

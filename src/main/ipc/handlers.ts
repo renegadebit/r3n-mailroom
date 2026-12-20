@@ -1,4 +1,4 @@
-import type { AppInfo } from '@shared/domain'
+import type { AppInfo, StartupState } from '@shared/domain'
 import type { AppContext } from '../context'
 import type { HandlerMap } from './registry'
 
@@ -6,6 +6,8 @@ export interface HostServices {
   getAppInfo(): AppInfo
   openDataFolder(): Promise<void>
   openLogFolder(): Promise<void>
+  getStartup(): StartupState
+  setStartup(enabled: boolean): StartupState
   logRendererError(report: { source: string; message: string; stack: string | null }): void
 }
 
@@ -16,6 +18,8 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'app:openDataFolder': () => host.openDataFolder(),
     'app:openLogFolder': () => host.openLogFolder(),
     'app:logError': (report) => host.logRendererError(report),
+    'app:getStartup': () => host.getStartup(),
+    'app:setStartup': ({ enabled }) => host.setStartup(enabled),
     'settings:get': () => repos.settings.getAll(),
     'settings:update': (patch) => repos.settings.update(patch),
     'dashboard:summary': () => repos.dashboard.summary(),

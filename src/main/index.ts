@@ -12,11 +12,15 @@ import { dispatch } from './ipc/registry'
 import { createLogger, type Logger } from './log'
 import { osCipher } from './osCipher'
 import { runSmokeTest } from './smoke'
+import { getStartup, HIDDEN_ARG, setStartup } from './startup'
 import { createTray, type AppTray } from './tray'
 import { loadWindowState, trackWindowState } from './windowState'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const isSmokeTest = process.env.R3N_SMOKE_TEST === '1'
+/** Started by Windows at sign-in: show the notification area icon only. */
+const startHidden = !isSmokeTest && process.argv.includes(HIDDEN_ARG)
+const NETWORK_WAIT_MS = 60_000
 const rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 
 let db: Db | null = null
@@ -74,6 +78,8 @@ function registerIpc(database: Db): void {
     }),
     openDataFolder: () => openFolder(dataDir()),
     openLogFolder: () => openFolder(logDir()),
+    getStartup,
+    setStartup,
     logRendererError: (report) => logger.error(`Renderer: ${report.source}: ${report.message}`, report.stack ?? undefined)
   })
 
@@ -154,8 +160,8 @@ function openWindow(): void {
 if (!isSmokeTest && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (context) openWindow()
+  app.on('second-instance', (_event, argv) => {
+    if (context && !argv.includes(HIDDEN_ARG)) openWindow()
   })
 
   void app.whenReady().then(() => {
@@ -170,16 +176,17 @@ if (!isSmokeTest && !app.requestSingleInstanceLock()) {
     logger.info(`Starting R3N Mailroom ${app.getVersion()} (Electron ${process.versions.electron}, ${process.platform}), schema ${getSchemaVersion(db)}`)
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
     registerIpc(db)
-    mainWindow = createWindow()
-    if (isSmokeTest) runSmokeTest(mainWindow)
+    if (!startHidden) mainWindow = createWindow()
+    if (isSmokeTest) runSmokeTest(mainWindow!)
     else {
       try {
         tray = createTray({ open: openWindow, checkNow: () => void context?.services.autoSync.checkNow(), quit: () => app.quit() })
       } catch (err) {
         // Without an icon there would be no way back, so closing the window then quits.
         logger.error('The notification area icon could not be created', err)
+        if (startHidden) openWindow()
       }
-      context?.services.autoSync.start()
+      context?.services.autoSync.start(startHidden ? NETWORK_WAIT_MS : 0)
     }
 
     app.on('activate', () => {

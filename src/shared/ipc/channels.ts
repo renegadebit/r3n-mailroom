@@ -9,6 +9,8 @@ export const IPC_CHANNELS = [
   'app:openDataFolder',
   'app:openLogFolder',
   'app:logError',
+  'app:getStartup',
+  'app:setStartup',
   'settings:get',
   'settings:update',
   'dashboard:summary',
