@@ -14,13 +14,13 @@ There is no cloud service, subscription or tracking. It is a sibling of [R3N Led
 - Keep running in the notification area when the window is closed.
 - Start with Windows, in the notification area (installed app only, off by default).
 - **Inbox**: search, sort, filter and page through synchronised messages.
-- **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
-- **Rules**: the decisions that move email, as a list. Change or remove them, and make any of them automatic so it is carried out after each synchronisation. None are automatic unless you turn them on.
+- **Cleanup Queue**: go through senders and mark each one keep, keep for a number of days, protect, archive or bin, one at a time from the keyboard or many at once. Group by address or company domain, show only mailing lists, and undo anything. Then preview what the decisions would move, try it on ten messages, and carry it out. Moved email can be put back.
+- **Rules**: the decisions that move email, as a list, and rules about any sender, such as binning mailing list email older than 90 days. Those can look at mailing lists, read email, age and size. Any rule can be made automatic so it is carried out after each synchronisation. None are automatic unless you turn them on.
 - **Senders**: messages grouped by address, with counts, unread, total size and dates. Select a sender to see their messages.
 
-**Not built yet**: rules that are not about one sender, reading message bodies and sending email.
+**Not built yet**: unsubscribing, reading message bodies and sending email.
 
-**Mailroom never deletes email.** Everything is read-only except carrying out Cleanup Queue decisions, which moves messages to the account's own bin or archive folder after you confirm or when you have made a rule automatic.
+**Mailroom never deletes email.** Everything is read-only except carrying out decisions and rules, which moves messages to the account's own bin or archive folder after you confirm or when you have made a rule automatic.
 
 Windows is the current target. Nothing is deliberately Windows-only, but other systems are untested.
 
@@ -92,11 +92,11 @@ Folders synchronise one at a time. Each run:
 
 1. Opens the folder with `EXAMINE`, which is read-only. If its UIDVALIDITY has changed, the old UIDs mean nothing, so the local copy of that folder is dropped.
 2. Reads the UID and flags of every message. This updates read and flagged status, removes messages that are gone from the server, and finds which ones are missing locally.
-3. Downloads details of the missing messages, newest first, in batches of 200. Each batch is stored before the next is requested.
+3. Downloads details of the missing messages, newest first, in batches of 200. Each batch is stored before the next is requested. Messages stored by versions before 0.2.0 are downloaded once more, to find out whether they came from a mailing list.
 
 An automatic run skips messages it has already seen, so it reads only new mail. Changes to older mail made elsewhere, such as reading or deleting it, appear with the next full run: when you choose **Synchronise**, or at least every 24 hours while automatic checks are on.
 
-Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot create duplicates. A run that is cancelled or loses its connection keeps what it stored, and the next run fetches the rest. Bodies and attachments are never downloaded; attachment counts come from the message structure.
+Messages are unique by folder, UIDVALIDITY and UID, so repeating a run cannot create duplicates. A run that is cancelled or loses its connection keeps what it stored, and the next run fetches the rest. Bodies and attachments are never downloaded; attachment counts come from the message structure. Apart from the standard details, only the `List-Unsubscribe` header is read.
 
 ### How carrying out decisions works
 
@@ -107,8 +107,10 @@ The preview is worked out from the messages stored on your computer. Moving them
 - The folder's UIDVALIDITY must match the stored one, or nothing is moved.
 - Flags are read again before each batch of up to 200. Messages flagged by then stay where they are.
 - Bin moves every stored message from the sender, "keep for a time" moves those older than the chosen days, and archive moves only those in the inbox. Keep and protect move nothing.
+- Rules about any sender bin or archive email that meets all their conditions. They skip every sender with a decision of any kind, including keep and protect. If two rules match a message, binning comes before archiving, then the older rule.
+- If a rule is about read email, messages that are unread on the server by then stay where they are.
 - Only synchronised folders are covered. Own addresses, Sent, Drafts, Bin and Spam are left out.
-- Automatic rules follow the same steps without a preview, once no synchronisation is left to run, in the accounts just synchronised. Putting their email back makes those senders' rules manual again, or it would be moved again at once.
+- Automatic rules follow the same steps without a preview, once no synchronisation is left to run, in the accounts just synchronised. Putting their email back makes the rules that moved it manual again, or it would be moved again at once.
 - Each batch is recorded, so a run can be stopped and later put back. This needs a server with `UIDPLUS`, and only works while the messages are still in the bin. Gmail's other labels are not restored.
 
 If the connection drops during a batch, synchronise the folder: that brings the local copy back in line with the server.
@@ -118,6 +120,7 @@ If the connection drops during a batch, synchronise the folder: that brings the 
 - Senders are grouped by lower-cased address. `name+tag@` and `name@` stay separate.
 - Gmail shows one message in several folders, because its folders are labels. Totals that span folders count it once. On other servers, copies in different folders are separate messages and count separately.
 - The Cleanup Queue leaves out your own addresses and the Sent, Drafts, Bin and Spam folders. A decision belongs to the sender, so it covers every account and any later email from them.
+- A message counts as mailing list email if it has a `List-Unsubscribe` header. Newsletters and offers do, but so do some notifications, such as those from forums or shops. A sender is shown as a mailing list when more than half of their messages have it; a company, when that is true of all its addresses.
 - Grouping by company uses the registered domain, from the public suffix list. Addresses at public providers such as Gmail are never grouped.
 - "Received" is the server's delivery date. The sender's own date appears when you hover over it.
 - Changing an account's server or username clears its local messages, because it may be a different mailbox.

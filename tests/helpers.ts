@@ -58,6 +58,7 @@ export const remoteMessage = (uid: number, over: Partial<RemoteMessage> = {}): R
   sentAt: null,
   size: 1000,
   attachmentCount: 0,
+  isList: false,
   ...over
 })
 

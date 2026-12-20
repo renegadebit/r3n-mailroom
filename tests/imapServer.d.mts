@@ -13,6 +13,7 @@ export function rawMessage(message?: {
   id?: string
   body?: string
   attachment?: string
+  unsubscribe?: string
 }): string
 export function generateMessages(count: number): TestMessage[]
 export function startImapServer(options?: { messages?: TestMessage[]; secure?: boolean; plugins?: string[] }): Promise<{

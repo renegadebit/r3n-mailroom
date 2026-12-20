@@ -10,6 +10,7 @@ import { createMoveRepository } from './repositories/moveRepository'
 import { createRuleRepository } from './repositories/ruleRepository'
 import { createSettingsRepository } from './repositories/settingsRepository'
 import { createSyncRepository } from './repositories/syncRepository'
+import { createWideRuleRepository } from './repositories/wideRuleRepository'
 import { createAccountService } from './services/accountService'
 import { createAutoSyncService } from './services/autoSyncService'
 import { createCleanupService } from './services/cleanupService'
@@ -35,7 +36,8 @@ export function createAppContext(db: Db, options: ContextOptions) {
   const folders = createFolderRepository(db)
   const credentials = createCredentialService(accounts, cipher)
   const queue = createJobQueue()
-  const moves = createMoveRepository(db)
+  const wideRules = createWideRuleRepository(db)
+  const moves = createMoveRepository(db, wideRules)
   const sync = createSyncService({
     accounts,
     folders,
@@ -57,7 +59,8 @@ export function createAppContext(db: Db, options: ContextOptions) {
       messages: createMessageRepository(db),
       dashboard: createDashboardRepository(db),
       cleanup: createCleanupRepository(db),
-      rules: createRuleRepository(db, moves)
+      rules: createRuleRepository(db, moves, wideRules),
+      wideRules
     },
     services: {
       sync,

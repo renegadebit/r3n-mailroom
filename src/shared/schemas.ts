@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_SYNC_MINUTES, CLEANUP_ACTIONS, CLEANUP_DECISIONS, CONNECTION_SECURITY, PAGE_SIZES } from './domain'
+import { AUTO_SYNC_MINUTES, CLEANUP_ACTIONS, CLEANUP_DECISIONS, CLEANUP_PARTS, CONNECTION_SECURITY, PAGE_SIZES, WIDE_ACTIONS } from './domain'
 
 const id = z.number().int().positive()
 // eslint-disable-next-line no-control-regex
@@ -61,7 +61,7 @@ const cleanupList = {
   groupBy: z.enum(['sender', 'domain']).default('sender')
 }
 const cleanupFilterSchema = z
-  .object({ ...cleanupList, preset: z.enum(['all', 'few', 'unread']).default('all'), search: z.string().trim().max(200).default('') })
+  .object({ ...cleanupList, preset: z.enum(['all', 'few', 'unread', 'lists']).default('all'), search: z.string().trim().max(200).default('') })
   .strict()
 
 export const cleanupQuerySchema = cleanupFilterSchema
@@ -84,7 +84,7 @@ export const cleanupRestoreSchema = z
   .array(z.object({ senderKey, ...decided, automatic: z.boolean().default(false) }).strict().refine(daysMatch, 'Days belong to a timed decision'))
   .max(200_000)
 
-const cleanupActions = z.array(z.enum(CLEANUP_ACTIONS)).max(CLEANUP_ACTIONS.length)
+const cleanupActions = z.array(z.enum(CLEANUP_PARTS)).max(CLEANUP_PARTS.length)
 export const cleanupPlanSchema = z.object({ actions: cleanupActions }).strict()
 export const cleanupStartSchema = z
   .object({
@@ -109,6 +109,20 @@ export const ruleAutomaticSchema = z
     automatic: z.boolean()
   })
   .strict()
+
+export const wideRuleSchema = z
+  .object({
+    action: z.enum(WIDE_ACTIONS),
+    listsOnly: z.boolean(),
+    readOnly: z.boolean(),
+    olderThanDays: keepDays.nullable(),
+    largerThanMb: z.number().int().min(1).max(1000).nullable()
+  })
+  .strict()
+  .refine((r) => r.listsOnly || r.readOnly || r.olderThanDays !== null || r.largerThanMb !== null, 'A rule needs at least one condition')
+/** `id` is null for a new rule. */
+export const wideRuleSaveSchema = z.object({ id: id.nullable(), rule: wideRuleSchema }).strict()
+export const wideRuleAutomaticSchema = z.object({ id, automatic: z.boolean() }).strict()
 
 export const MESSAGE_SORTS = ['sender', 'subject', 'received', 'account', 'folder', 'size'] as const
 export type MessageSort = (typeof MESSAGE_SORTS)[number]

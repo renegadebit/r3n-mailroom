@@ -62,6 +62,9 @@ export function toFlags(msg: Pick<FetchMessageObject, 'uid' | 'flags' | 'emailId
   return { uid: msg.uid, isRead: msg.flags?.has('\\Seen') ?? false, isFlagged: msg.flags?.has('\\Flagged') ?? false, emailId: msg.emailId ?? null }
 }
 
+/** Newsletters, offers and notifications carry this header so that mail apps can offer to unsubscribe. */
+const isList = (headers: Buffer | undefined) => /^list-unsubscribe:\s*\S/im.test(headers?.toString('latin1') ?? '')
+
 export function toRemoteMessage(msg: FetchMessageObject): RemoteMessage {
   const envelope = msg.envelope ?? {}
   const from = envelope.from?.[0] ?? envelope.sender?.[0]
@@ -76,7 +79,8 @@ export function toRemoteMessage(msg: FetchMessageObject): RemoteMessage {
     receivedAt: toIso(msg.internalDate) ?? sentAt ?? new Date(0).toISOString(),
     sentAt,
     size: msg.size ?? 0,
-    attachmentCount: countAttachments(msg.bodyStructure)
+    attachmentCount: countAttachments(msg.bodyStructure),
+    isList: isList(msg.headers)
   }
 }
 

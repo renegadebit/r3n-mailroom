@@ -4,7 +4,7 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, StartupState, SyncStatus } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, StartupState, SyncStatus, WideRuleTrial } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
@@ -22,7 +22,10 @@ import {
   ruleAutomaticSchema,
   ruleFilterSchema,
   senderQuerySchema,
-  settingsUpdateSchema
+  settingsUpdateSchema,
+  wideRuleAutomaticSchema,
+  wideRuleSaveSchema,
+  wideRuleSchema
 } from '../schemas'
 import type { IpcChannel } from './channels'
 
@@ -78,7 +81,13 @@ export const ipcContract = {
   'cleanup:putBack': def<CleanupStatus>()(cleanupRunIdSchema),
   'rules:list': def<RulePage>()(ruleFilterSchema),
   /** Automatic rules move email after each synchronisation. Returns how many changed. */
-  'rules:setAutomatic': def<number>()(ruleAutomaticSchema)
+  'rules:setAutomatic': def<number>()(ruleAutomaticSchema),
+  /** What a rule about any sender would move now. */
+  'rules:tryWide': def<WideRuleTrial>()(wideRuleSchema),
+  /** A new rule, or one whose meaning changes, is not automatic. */
+  'rules:saveWide': def<void>()(wideRuleSaveSchema),
+  'rules:deleteWide': def<void>()(idInputSchema),
+  'rules:setWideAutomatic': def<void>()(wideRuleAutomaticSchema)
 } satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
 
 export type IpcContract = typeof ipcContract

@@ -1,4 +1,4 @@
-import { isSyncActive, type SyncStatus, type CleanupAction, type CleanupPlan, type CleanupRun, type CleanupStatus } from '@shared/domain'
+import { isSyncActive, type SyncStatus, type CleanupPart, type CleanupPlan, type CleanupRun, type CleanupStatus, type WideRuleFields, type WideRuleTrial } from '@shared/domain'
 import type { CleanupStartInput } from '@shared/schemas'
 import { EngineError } from '../engine/errors'
 import type { MailEngine, MovedBatch } from '../engine/types'
@@ -37,7 +37,7 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
   }
 
   function run({ kind, automatic }: Pick<CleanupStatus, 'kind' | 'automatic'>, groups: MoveGroup[], record: (group: MoveGroup, batch: MovedBatch) => void, done: () => void): CleanupStatus {
-    const job: CleanupStatus = { kind, automatic, state: 'running', processed: 0, total: groups.reduce((n, g) => n + g.uids.length, 0), moved: 0, flagged: 0, missing: 0, error: null }
+    const job: CleanupStatus = { kind, automatic, state: 'running', processed: 0, total: groups.reduce((n, g) => n + g.uids.length, 0), moved: 0, flagged: 0, unread: 0, missing: 0, error: null }
     const control = new AbortController()
     status = job
     abort = control
@@ -55,7 +55,7 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
           const password = await credentials.read(account.id)
           await engine.moveMessages(
             { host, port, security, username, password },
-            { from: group.fromPath, to: group.toPath, uidValidity: group.uidValidity, uids: group.uids, leaveFlagged: kind === 'apply' },
+            { from: group.fromPath, to: group.toPath, uidValidity: group.uidValidity, uids: group.uids, leaveFlagged: kind === 'apply', onlyIfRead: group.onlyIfRead },
             {
               moved: async (batch) => {
                 // Already done on the server, so it is recorded even when stopping.
@@ -67,8 +67,9 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
                 }
                 job.moved += batch.moved.length
                 job.flagged += batch.flagged.length
+                job.unread += batch.unread.length
                 job.missing += batch.missing.length
-                job.processed += batch.moved.length + batch.flagged.length + batch.missing.length
+                job.processed += batch.moved.length + batch.flagged.length + batch.unread.length + batch.missing.length
                 report()
               }
             },
@@ -123,7 +124,9 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
       }
     },
 
-    plan: (actions: CleanupAction[]): CleanupPlan => moves.plan(actions, new Date().toISOString()),
+    tryRule: (rule: WideRuleFields): WideRuleTrial => moves.tryRule(rule),
+
+    plan: (actions: CleanupPart[]): CleanupPlan => moves.plan(actions, new Date().toISOString()),
 
     /** Moves what `plan` described. Refused if that is no longer the same set of messages. */
     start({ actions, asOf, token, limit }: CleanupStartInput): CleanupStatus {
@@ -136,7 +139,7 @@ export function createCleanupService({ accounts, moves, credentials, engine, syn
 
     /**
      * Moves a run's messages back to the folders they came from, then synchronises those folders.
-     * Their senders' rules stop being automatic, or the same email would be moved again.
+     * The rules that moved them stop being automatic, or the same email would be moved again.
      */
     restore(runId: number): CleanupStatus {
       assertCanStart()

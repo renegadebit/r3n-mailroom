@@ -52,6 +52,10 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'cleanup:runs': () => services.cleanup.runs(),
     'cleanup:putBack': ({ runId }) => services.cleanup.restore(runId),
     'rules:list': (filter) => repos.rules.list(filter),
-    'rules:setAutomatic': ({ filter, senderKey, automatic }) => repos.rules.setAutomatic(filter, senderKey, automatic)
+    'rules:setAutomatic': ({ filter, senderKey, automatic }) => repos.rules.setAutomatic(filter, senderKey, automatic),
+    'rules:tryWide': (rule) => services.cleanup.tryRule(rule),
+    'rules:saveWide': ({ id, rule }) => repos.wideRules.save(id, rule),
+    'rules:deleteWide': ({ id }) => repos.wideRules.remove(id),
+    'rules:setWideAutomatic': ({ id, automatic }) => repos.wideRules.setAutomatic(id, automatic)
   }
 }

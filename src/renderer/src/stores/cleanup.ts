@@ -59,6 +59,7 @@ export function describeOutcome(s: CleanupStatus): string {
   const parts = [s.kind === 'apply' ? `${messages(s.moved)} moved${s.automatic ? ' by your automatic rules' : ''}.` : `${messages(s.moved)} put back.`]
   if (s.state === 'stopped') parts.unshift('Stopped.')
   if (s.flagged) parts.push(`${messages(s.flagged)} left alone because they are now flagged.`)
+  if (s.unread) parts.push(`${messages(s.unread)} left alone because they are unread.`)
   if (s.missing) parts.push(`${messages(s.missing)} no longer there.`)
   return parts.join(' ')
 }

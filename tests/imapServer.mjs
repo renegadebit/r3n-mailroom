@@ -22,10 +22,10 @@ function testCertificate() {
 }
 
 /**
- * @param {{ from?: string, to?: string, subject?: string, date?: string, id?: string, body?: string, attachment?: string }} m
+ * @param {{ from?: string, to?: string, subject?: string, date?: string, id?: string, body?: string, attachment?: string, unsubscribe?: string }} m
  */
-export function rawMessage({ from = 'Ann <ann@example.com>', to = 'me@example.com', subject = 'Hello', date = 'Mon, 02 Jun 2025 10:00:00 +0000', id, body = 'Hi', attachment } = {}) {
-  const head = [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: ${date}`, ...(id ? [`Message-ID: <${id}>`] : []), 'MIME-Version: 1.0']
+export function rawMessage({ from = 'Ann <ann@example.com>', to = 'me@example.com', subject = 'Hello', date = 'Mon, 02 Jun 2025 10:00:00 +0000', id, body = 'Hi', attachment, unsubscribe } = {}) {
+  const head = [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: ${date}`, ...(id ? [`Message-ID: <${id}>`] : []), ...(unsubscribe ? [`List-Unsubscribe: ${unsubscribe}`] : []), 'MIME-Version: 1.0']
   if (!attachment) return [...head, 'Content-Type: text/plain; charset=utf-8', '', body, ''].join('\r\n')
   return [
     ...head, 'Content-Type: multipart/mixed; boundary=b1', '',
@@ -59,7 +59,8 @@ export function generateMessages(count) {
         date: date.toUTCString().replace('GMT', '+0000'),
         id: `m${i + 1}@example.com`,
         body: 'x'.repeat((i * 911) % 9000),
-        attachment: address.startsWith('statements') ? 'statement.pdf' : undefined
+        attachment: address.startsWith('statements') ? 'statement.pdf' : undefined,
+        unsubscribe: /^(digest|offers)@/.test(address) ? `<mailto:leave@${address.split('@')[1]}>` : undefined
       }),
       flags: i % 3 ? ['\\Seen'] : i % 12 ? [] : ['\\Flagged'],
       internaldate: date

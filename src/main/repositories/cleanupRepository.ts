@@ -6,6 +6,9 @@ import type { Db } from '../db/connection'
 export const CLEANUP_FOLDERS = `m.folder_id NOT IN (SELECT id FROM folders WHERE special_use IN ('\\Sent', '\\Drafts', '\\Trash', '\\Junk'))
   AND m.sender_key NOT IN (SELECT LOWER(email) FROM accounts)`
 
+/** Messages not yet checked for being from a mailing list, which a full synchronisation does. */
+export const UNLABELLED = `SELECT COUNT(*) FROM messages m JOIN folders f ON f.id = m.folder_id AND f.on_server = 1 WHERE m.is_list IS NULL`
+
 /** Messages the queue is about, each once. Shared with the message list so both always agree. */
 export const CLEANUP_SCOPE = `m.is_primary = 1 AND ${CLEANUP_FOLDERS}`
 
@@ -15,7 +18,9 @@ const ORDER: Record<CleanupQuery['sort'], string> = { count: 'messages DESC', si
 const PRESET: Record<CleanupFilter['preset'], string> = {
   all: '',
   few: 'HAVING SUM(s.messages) < 5',
-  unread: 'HAVING SUM(s.unread) = SUM(s.messages)'
+  unread: 'HAVING SUM(s.unread) = SUM(s.messages)',
+  // Every address in the group, so deciding for a company cannot take its other email along.
+  lists: 'HAVING MIN(s.is_list) = 1'
 }
 
 interface GroupRow {
@@ -28,6 +33,7 @@ interface GroupRow {
   size: number
   first: string
   last: string
+  is_list: number
   keep_days: number | null
   total: number
   all_senders: number
@@ -38,12 +44,13 @@ interface GroupRow {
 
 export function createCleanupRepository(db: Db) {
   const perSender = `SELECT m.sender_key, COUNT(*) AS messages, SUM(m.is_read = 0) AS unread, SUM(m.is_flagged) AS flagged,
-      SUM(m.size) AS size, MIN(m.received_at) AS first, MAX(m.received_at) AS last
+      SUM(m.size) AS size, MIN(m.received_at) AS first, MAX(m.received_at) AS last, COALESCE(AVG(m.is_list) > 0.5, 0) AS is_list
     FROM messages m WHERE ${CLEANUP_SCOPE} GROUP BY m.sender_key`
 
   const latestName = db
     .prepare<[string], string>(`SELECT sender_name FROM messages WHERE sender_key = ? AND sender_name <> '' ORDER BY received_at DESC LIMIT 1`)
     .pluck()
+  const unlabelled = db.prepare<[], number>(UNLABELLED).pluck()
   const totalsStmt = db.prepare<[], CleanupTotal>(
     `WITH s AS (${perSender})
      SELECT x.decision, COUNT(*) AS senderCount, SUM(s.messages) AS messageCount, SUM(s.size) AS totalSize
@@ -79,7 +86,7 @@ export function createCleanupRepository(db: Db) {
       .prepare<unknown[], GroupRow>(
         `WITH s AS (${perSender})
          SELECT ${column} AS key, MIN(s.sender_key) AS sample, COUNT(*) AS senders, SUM(s.messages) AS messages, SUM(s.unread) AS unread,
-                SUM(s.flagged) AS flagged, SUM(s.size) AS size, MIN(s.first) AS first, MAX(s.last) AS last,
+                SUM(s.flagged) AS flagged, SUM(s.size) AS size, MIN(s.first) AS first, MAX(s.last) AS last, MIN(s.is_list) AS is_list,
                 CASE WHEN MIN(x.keep_days) = MAX(x.keep_days) THEN MIN(x.keep_days) END AS keep_days,
                 COUNT(*) OVER () AS total, SUM(COUNT(*)) OVER () AS all_senders, SUM(SUM(s.messages)) OVER () AS all_messages,
                 SUM(SUM(s.flagged)) OVER () AS all_flagged, SUM(SUM(s.size)) OVER () AS all_size
@@ -90,6 +97,7 @@ export function createCleanupRepository(db: Db) {
     const first = rows[0]
     return {
       total: first?.total ?? 0,
+      unlabelledCount: unlabelled.get()!,
       matching: { senderCount: first?.all_senders ?? 0, messageCount: first?.all_messages ?? 0, flaggedCount: first?.all_flagged ?? 0, totalSize: first?.all_size ?? 0 },
       rows: rows.map((r) => ({
         key: r.key,
@@ -101,6 +109,7 @@ export function createCleanupRepository(db: Db) {
         totalSize: r.size,
         firstReceivedAt: r.first,
         lastReceivedAt: r.last,
+        isList: r.is_list === 1,
         keepDays: r.keep_days
       }))
     }

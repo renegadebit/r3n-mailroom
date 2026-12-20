@@ -159,6 +159,8 @@ export interface CleanupGroup {
   messageCount: number
   unreadCount: number
   flaggedCount: number
+  /** Mostly mailing list email, from every address in the group. */
+  isList: boolean
   totalSize: number
   firstReceivedAt: string
   lastReceivedAt: string
@@ -175,6 +177,8 @@ export interface CleanupAge {
 export interface CleanupPage extends Page<CleanupGroup> {
   /** Everything the filter matches, including groups beyond this page. */
   matching: { senderCount: number; messageCount: number; flaggedCount: number; totalSize: number }
+  /** Messages not yet checked for being from a mailing list. */
+  unlabelledCount: number
 }
 
 export interface CleanupTotal {
@@ -189,7 +193,11 @@ export interface CleanupTotal {
 export const CLEANUP_ACTIONS = ['trash', 'expire', 'archive'] as const
 export type CleanupAction = (typeof CLEANUP_ACTIONS)[number]
 
-/** What carrying out the decisions would move. */
+/** What can be carried out separately: each kind of decision, and the rules about any sender. */
+export const CLEANUP_PARTS = [...CLEANUP_ACTIONS, 'rule'] as const
+export type CleanupPart = (typeof CLEANUP_PARTS)[number]
+
+/** What carrying out the decisions and rules would move. */
 export interface CleanupPlan {
   /** When ages were worked out. Handed back with `token` to run exactly this plan. */
   asOf: string
@@ -198,7 +206,7 @@ export interface CleanupPlan {
   messageCount: number
   totalSize: number
   actions: {
-    action: CleanupAction
+    action: CleanupPart
     senderCount: number
     messageCount: number
     totalSize: number
@@ -207,10 +215,12 @@ export interface CleanupPlan {
     /** Impossible to move: the account has no known bin or archive folder. */
     blockedCount: number
   }[]
+  /** The rules that `ruleId` refers to. */
+  rules: WideRule[]
   /** Largest first, limited in number. */
-  senders: { senderKey: string; name: string; action: CleanupAction; keepDays: number | null; messageCount: number; totalSize: number }[]
+  senders: { senderKey: string; name: string; action: CleanupPart; ruleId: number | null; keepDays: number | null; messageCount: number; totalSize: number }[]
   /** The messages that would move first, which are the ones a test run moves. */
-  sample: { id: number; senderKey: string; senderName: string; subject: string; receivedAt: string; action: CleanupAction; toPath: string }[]
+  sample: { id: number; senderKey: string; senderName: string; subject: string; receivedAt: string; action: CleanupPart; toPath: string }[]
 }
 
 /** Email moved earlier. */
@@ -234,6 +244,8 @@ export interface CleanupStatus {
   moved: number
   /** Flagged on the server since the last synchronisation, so left alone. */
   flagged: number
+  /** Needed to be read, but unread on the server, so left alone. */
+  unread: number
   /** No longer in the folder. */
   missing: number
   error: string | null
@@ -259,10 +271,38 @@ export interface Rule {
   dueCount: number
 }
 
+export const WIDE_ACTIONS = ['trash', 'archive'] as const
+
+/** Which email a rule about any sender covers. All conditions must hold, and there is at least one. */
+export interface WideRuleFields {
+  action: (typeof WIDE_ACTIONS)[number]
+  listsOnly: boolean
+  /** Only email that has been read. */
+  readOnly: boolean
+  olderThanDays: number | null
+  largerThanMb: number | null
+}
+
+export interface WideRule extends WideRuleFields {
+  id: number
+  automatic: boolean
+}
+
+export interface WideRuleTrial {
+  messageCount: number
+  senderCount: number
+  totalSize: number
+}
+
+/** `rows` are the rules about one sender. */
 export interface RulePage extends Page<Rule> {
   automaticCount: number
   /** Messages the matching rules that are not automatic would move now. */
   manualDueCount: number
+  /** Rules about any sender, whatever the filter. */
+  wide: (WideRule & { dueCount: number })[]
+  /** Messages not yet checked for being from a mailing list. */
+  unlabelledCount: number
 }
 
 export interface DashboardSummary {

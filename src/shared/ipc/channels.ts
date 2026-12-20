@@ -37,7 +37,11 @@ export const IPC_CHANNELS = [
   'cleanup:runs',
   'cleanup:putBack',
   'rules:list',
-  'rules:setAutomatic'
+  'rules:setAutomatic',
+  'rules:tryWide',
+  'rules:saveWide',
+  'rules:deleteWide',
+  'rules:setWideAutomatic'
 ] as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number]

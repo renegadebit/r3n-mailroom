@@ -29,8 +29,8 @@ export function createSyncRepository(db: Db) {
   const forgetCheckpoint = db.prepare(`UPDATE folders SET checked_uid = NULL, full_synced_at = NULL WHERE id = ? AND uid_validity IS NOT ?`)
   const setOpened = db.prepare(`UPDATE folders SET uid_validity = ?, message_count = ? WHERE id = ?`)
   const deleteStale = db.prepare(`DELETE FROM messages WHERE folder_id = ? AND uid_validity <> ?`)
-  const findByUid = db.prepare<[number, number, number], { id: number; is_read: number; is_flagged: number; email_id: string | null }>(
-    `SELECT id, is_read, is_flagged, email_id FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
+  const findByUid = db.prepare<[number, number, number], { id: number; is_read: number; is_flagged: number; email_id: string | null; is_list: number | null }>(
+    `SELECT id, is_read, is_flagged, email_id, is_list FROM messages WHERE folder_id = ? AND uid_validity = ? AND uid = ?`
   )
   const setFlags = db.prepare(`UPDATE messages SET is_read = ?, is_flagged = ? WHERE id = ?`)
   // For messages stored before ids were recorded.
@@ -42,12 +42,14 @@ export function createSyncRepository(db: Db) {
   const deleteUnseen = db.prepare<[number]>(`DELETE FROM messages WHERE folder_id = ? AND uid NOT IN (SELECT uid FROM sync_seen)`)
   const insert = db.prepare(
     `INSERT INTO messages (account_id, folder_id, uid_validity, uid, message_id, sender_key, sender_name, sender_address, recipients,
-                           subject, received_at, sent_at, size, is_read, is_flagged, attachment_count, email_id, is_primary)
+                           subject, received_at, sent_at, size, is_read, is_flagged, attachment_count, is_list, email_id, is_primary)
      VALUES (@accountId, @folderId, @uidValidity, @uid, @messageId, @senderKey, @senderName, @senderAddress, @recipients,
-             @subject, @receivedAt, @sentAt, @size, @isRead, @isFlagged, @attachmentCount, @emailId,
+             @subject, @receivedAt, @sentAt, @size, @isRead, @isFlagged, @attachmentCount, @isList, @emailId,
              NOT EXISTS (SELECT 1 FROM messages o WHERE o.account_id = @accountId AND o.email_id = @emailId))
      ON CONFLICT (folder_id, uid_validity, uid) DO NOTHING`
   )
+  // For messages stored before mailing lists were recognised.
+  const setList = db.prepare(`UPDATE messages SET is_list = @isList WHERE folder_id = @folderId AND uid_validity = @uidValidity AND uid = @uid AND is_list IS NULL`)
   const addSender = db.prepare(`INSERT OR IGNORE INTO senders (sender_key, organisation) VALUES (?, ?)`)
   const finish = db.prepare(
     `UPDATE folders SET last_synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
@@ -77,6 +79,7 @@ export function createSyncRepository(db: Db) {
         missing.push(f.uid)
         continue
       }
+      if (row.is_list === null) missing.push(f.uid)
       if (f.emailId && !row.email_id) setEmailId.run({ id: row.id, accountId: target.accountId, emailId: f.emailId })
       if (row.is_read !== isRead || row.is_flagged !== isFlagged) {
         setFlags.run(isRead, isFlagged, row.id)
@@ -91,14 +94,17 @@ export function createSyncRepository(db: Db) {
     for (const m of batch) {
       const senderKey = normaliseAddress(m.senderAddress)
       addSender.run(senderKey, organisationOf(senderKey))
-      added += insert.run({
+      const row = {
         ...m,
         ...target,
         senderKey,
         recipients: JSON.stringify(m.recipients),
         isRead: m.isRead ? 1 : 0,
-        isFlagged: m.isFlagged ? 1 : 0
-      }).changes
+        isFlagged: m.isFlagged ? 1 : 0,
+        isList: m.isList ? 1 : 0
+      }
+      if (insert.run(row).changes) added++
+      else setList.run(row)
     }
     return added
   })
@@ -110,6 +116,7 @@ export function createSyncRepository(db: Db) {
      * synchronisation make it safe to skip what has been seen.
      */
     begin: (target: SyncTarget, messageCount: number, newOnly = false): { removed: number; fromUid: number } => beginTx(target, messageCount, newOnly),
+    /** `missing` are the UIDs whose details are needed. */
     applyFlags: (target: SyncTarget, batch: RemoteFlags[]) => applyFlagsTx(target, batch),
     /** Only call once every UID on the server has been through applyFlags. */
     removeUnseen: (folderId: number): number => deleteUnseen.run(folderId).changes,

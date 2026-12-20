@@ -74,7 +74,7 @@ describe('carrying out decisions', () => {
     t.server.control.expungeMessages('INBOX', [gone!])
     expect(await t.run()).toMatchObject({ state: 'done', moved: 4, flagged: 1, missing: 1 })
     expect([t.count('INBOX'), t.count('Trash')]).toEqual([1, 4])
-    expect(t.cleanup.plan(ALL)).toMatchObject({ messageCount: 0, actions: [{ flaggedCount: 1 }, {}, {}] })
+    expect(t.cleanup.plan(ALL)).toMatchObject({ messageCount: 0, actions: [{ flaggedCount: 1 }, {}, {}, {}] })
   })
 
   it('moves the previewed test batch, then puts it back', async () => {
@@ -128,7 +128,7 @@ describe('carrying out decisions', () => {
     expect(await t.run()).toMatchObject({ state: 'error', moved: 0 })
     expect([t.count('INBOX'), t.count('Trash')]).toEqual([5, 0])
     t.db.prepare(`UPDATE folders SET special_use = NULL WHERE path = 'Trash'`).run()
-    expect(t.cleanup.plan(ALL)).toMatchObject({ messageCount: 0, actions: [{ blockedCount: 5 }, {}, {}] })
+    expect(t.cleanup.plan(ALL)).toMatchObject({ messageCount: 0, actions: [{ blockedCount: 5 }, {}, {}, {}] })
   })
 
   it('stops between batches, keeps an accurate record, and can finish later', async () => {

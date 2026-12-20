@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { CleanupAction, CleanupPlan, CleanupRun } from '@shared/domain'
+import type { CleanupPart, CleanupPlan, CleanupRun } from '@shared/domain'
 import { call } from '../api'
 import { useCleanupStore } from '../stores/cleanup'
 import { useNotifications } from '../stores/notifications'
 import { useSyncStore } from '../stores/sync'
 import { formatCount, formatDate, formatDateTime, formatSize } from '../utils/format'
+import { describeRule } from '../utils/rules'
 import Monogram from './Monogram.vue'
 
 /** Previews what the decisions would move on the mail server, then moves it. */
@@ -13,14 +14,15 @@ const cleanup = useCleanupStore()
 const sync = useSyncStore()
 const notify = useNotifications()
 
-const LABELS: Record<CleanupAction, { title: string; detail: string }> = {
+const LABELS: Record<CleanupPart, { title: string; detail: string }> = {
   trash: { title: 'Bin', detail: 'Everything from senders marked Bin' },
   expire: { title: 'Past their time', detail: 'Older than the days you chose for the sender' },
-  archive: { title: 'Archive', detail: 'Out of the inbox, but kept' }
+  archive: { title: 'Archive', detail: 'Out of the inbox, but kept' },
+  rule: { title: 'Rules for any sender', detail: 'Except senders you have decided on' }
 }
 const plural = (n: number, word: string) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`
 
-const chosen = ref<CleanupAction[]>(['trash', 'expire', 'archive'])
+const chosen = ref<CleanupPart[]>(['trash', 'expire', 'archive', 'rule'])
 const plan = ref<CleanupPlan | null>(null)
 const runs = ref<CleanupRun[]>([])
 const confirmDialog = ref<HTMLDialogElement>()
@@ -44,6 +46,11 @@ const blocked = computed(() => syncing.value || cleanup.running !== null)
 const selected = computed(() => plan.value?.actions.filter((a) => chosen.value.includes(a.action) && a.messageCount) ?? [])
 const flagged = computed(() => plan.value?.actions.reduce((n, a) => n + a.flaggedCount, 0) ?? 0)
 const withoutFolder = computed(() => plan.value?.actions.filter((a) => a.blockedCount) ?? [])
+
+function reason(s: CleanupPlan['senders'][number]): string {
+  const rule = plan.value?.rules.find((r) => r.id === s.ruleId)
+  return rule ? describeRule(rule) : s.action === 'expire' ? `Older than ${s.keepDays} days` : LABELS[s.action].title
+}
 
 async function start(limit: number | null) {
   confirmDialog.value?.close()
@@ -71,7 +78,7 @@ async function start(limit: number | null) {
         </ul>
         <p v-if="flagged" class="mt-2 text-xs text-base-content/70">{{ plural(flagged, 'flagged message') }} will stay where {{ flagged === 1 ? 'it is' : 'they are' }}.</p>
         <p v-for="a in withoutFolder" :key="a.action" class="mt-2 text-xs text-warning">
-          {{ plural(a.blockedCount, 'message') }} cannot be moved: the account has no {{ a.action === 'archive' ? 'archive' : 'bin' }} folder that Mailroom recognises. Try Refresh folders in Accounts.
+          {{ plural(a.blockedCount, 'message') }} cannot be moved: the account has no {{ a.action === 'rule' ? 'bin or archive' : a.action === 'archive' ? 'archive' : 'bin' }} folder that Mailroom recognises. Try Refresh folders in Accounts.
         </p>
 
         <div v-if="cleanup.running" class="mt-4" role="status">
@@ -97,7 +104,7 @@ async function start(limit: number | null) {
                 <span class="block tabular-nums">{{ plural(r.messageCount, 'message') }}, {{ formatSize(r.totalSize) }}</span>
                 <span class="block text-xs text-base-content/60 tabular-nums">{{ formatDateTime(r.startedAt) }}<template v-if="r.automatic"> · automatic</template><template v-if="r.restoredCount"> · {{ formatCount(r.restoredCount) }} put back</template></span>
               </span>
-              <button v-if="r.restorableCount" class="btn btn-xs" :disabled="blocked" title="Move these messages back to the folders they came from. Rules for their senders stop being automatic." @click="cleanup.putBack(r.id)">Put back</button>
+              <button v-if="r.restorableCount" class="btn btn-xs" :disabled="blocked" title="Move these messages back to the folders they came from. The rules that moved them stop being automatic." @click="cleanup.putBack(r.id)">Put back</button>
             </li>
           </ul>
         </template>
@@ -120,16 +127,16 @@ async function start(limit: number | null) {
         </table>
         <h2 class="panel-title px-2.5 pt-5">By sender</h2>
         <table class="data-table table table-sm table-fixed">
-          <thead><tr><th>Sender</th><th class="w-44">Decision</th><th class="w-24 text-right">Messages</th><th class="w-24 text-right">Size</th></tr></thead>
+          <thead><tr><th>Sender</th><th class="w-72">Decision or rule</th><th class="w-24 text-right">Messages</th><th class="w-24 text-right">Size</th></tr></thead>
           <tbody>
-            <tr v-for="s in plan.senders" :key="s.senderKey" class="hoverable">
+            <tr v-for="s in plan.senders" :key="`${s.senderKey} ${s.ruleId}`" class="hoverable">
               <td :title="s.senderKey">
                 <div class="flex items-center gap-2">
                   <Monogram :name="s.name || s.senderKey" />
                   <span class="truncate">{{ s.name || s.senderKey || '(no sender)' }} <span v-if="s.name" class="ml-1 text-xs text-base-content/60">{{ s.senderKey }}</span></span>
                 </div>
               </td>
-              <td>{{ s.action === 'expire' ? `Older than ${s.keepDays} days` : LABELS[s.action].title }}</td>
+              <td class="truncate" :title="reason(s)">{{ reason(s) }}</td>
               <td class="num">{{ formatCount(s.messageCount) }}</td>
               <td class="num">{{ formatSize(s.totalSize) }}</td>
             </tr>
@@ -137,7 +144,7 @@ async function start(limit: number | null) {
         </table>
         <p v-if="selected.reduce((n, a) => n + a.senderCount, 0) > plan.senders.length" class="px-2.5 pt-2 text-xs text-base-content/60">Only the {{ formatCount(plan.senders.length) }} largest senders are listed. The totals include all of them.</p>
       </div>
-      <p v-else-if="plan" class="p-8 text-center text-sm text-base-content/70">Nothing to move. Mark senders as Bin, Archive or Keep for a time first.</p>
+      <p v-else-if="plan" class="p-8 text-center text-sm text-base-content/70">Nothing to move. Mark senders as Bin, Archive or Keep for a time first, or add a rule for any sender under Rules.</p>
     </section>
 
     <dialog ref="confirmDialog" class="modal">

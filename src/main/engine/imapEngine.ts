@@ -13,8 +13,8 @@ export interface ImapEngineOptions {
 }
 
 const MB = 1024 * 1024
-/** Metadata only: never the body, so nothing here can mark a message as read. */
-const METADATA: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true }
+/** Metadata only, never the body. The header is read with PEEK, so nothing here can mark a message as read. */
+const METADATA: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true, headers: ['List-Unsubscribe'] }
 
 /** IMAP over ImapFlow. Only `moveMessages` can change a mailbox; the rest uses LIST, STATUS, EXAMINE and FETCH. */
 export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
@@ -163,7 +163,7 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
       )
     },
 
-    moveMessages(config, { from, to, uidValidity, uids, leaveFlagged }, sink, signal) {
+    moveMessages(config, { from, to, uidValidity, uids, leaveFlagged, onlyIfRead }, sink, signal) {
       if (signal.aborted) return Promise.reject(cancelled())
       // The signal is only checked between batches: cutting the connection during a MOVE would
       // leave it unknown whether the batch moved.
@@ -176,14 +176,16 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
         })
         if (Number(box.uidValidity) !== uidValidity) throw new EngineError('folder', `The server has renumbered “${cleanText(from, 200)}”. Synchronise it, then try again.`)
 
+        const needRead = new Set(onlyIfRead)
         for (let i = 0; i < uids.length; i += moveBatch) {
           if (signal.aborted) throw cancelled()
           const batch = uids.slice(i, i + moveBatch)
-          const present = new Map<number, boolean>()
-          for await (const msg of client.fetch(toUidSet(batch), { uid: true, flags: true }, { uid: true })) present.set(msg.uid, toFlags(msg).isFlagged)
+          const present = new Map<number, RemoteFlags>()
+          for await (const msg of client.fetch(toUidSet(batch), { uid: true, flags: true }, { uid: true })) present.set(msg.uid, toFlags(msg))
           const missing = batch.filter((uid) => !present.has(uid))
-          const flagged = leaveFlagged ? batch.filter((uid) => present.get(uid)) : []
-          const wanted = batch.filter((uid) => present.has(uid) && !flagged.includes(uid))
+          const flagged = leaveFlagged ? batch.filter((uid) => present.get(uid)?.isFlagged) : []
+          const unread = batch.filter((uid) => needRead.has(uid) && present.get(uid)?.isRead === false && !flagged.includes(uid))
+          const wanted = batch.filter((uid) => present.has(uid) && !flagged.includes(uid) && !unread.includes(uid))
           let result: CopyResponseObject | undefined
           if (wanted.length) {
             const answer = await client.messageMove(toUidSet(wanted), to, { uid: true })
@@ -194,6 +196,7 @@ export function createImapEngine(options: ImapEngineOptions = {}): MailEngine {
             moved: wanted.map((uid) => ({ uid, newUid: result?.uidMap?.get(uid) ?? null })),
             newUidValidity: result?.uidValidity === undefined ? null : Number(result.uidValidity),
             flagged,
+            unread,
             missing
           })
         }

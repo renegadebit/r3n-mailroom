@@ -1,13 +1,16 @@
 import type { Rule, RulePage } from '@shared/domain'
 import type { RuleFilter } from '@shared/schemas'
 import type { Db } from '../db/connection'
+import { UNLABELLED } from './cleanupRepository'
 import type { MoveRepository } from './moveRepository'
+import type { WideRuleRepository } from './wideRuleRepository'
 
 /**
- * Rules are the Cleanup Queue's decisions that move email, seen as standing instructions.
- * There is no second copy of them, so the two screens cannot disagree.
+ * Most rules are the Cleanup Queue's decisions that move email, seen as standing instructions.
+ * There is no second copy of them, so the two screens cannot disagree. Listed beside them are the
+ * wider rules, which are not about one sender.
  */
-export function createRuleRepository(db: Db, moves: Pick<MoveRepository, 'refreshDue'>) {
+export function createRuleRepository(db: Db, moves: Pick<MoveRepository, 'refreshDue'>, wideRules: Pick<WideRuleRepository, 'all'>) {
   const LIMIT = 200
 
   function matching(f: RuleFilter) {
@@ -25,7 +28,9 @@ export function createRuleRepository(db: Db, moves: Pick<MoveRepository, 'refres
     return { where: where.join(' AND '), params }
   }
 
-  const due = `SELECT sender_key, COUNT(*) AS n FROM cleanup_due WHERE is_flagged = 0 AND to_path IS NOT NULL GROUP BY sender_key`
+  const due = `SELECT sender_key, COUNT(*) AS n FROM cleanup_due WHERE is_flagged = 0 AND to_path IS NOT NULL AND rule_id IS NULL GROUP BY sender_key`
+  const wideDue = db.prepare<[], [number, number]>(`SELECT rule_id, COUNT(*) FROM cleanup_due WHERE is_flagged = 0 AND to_path IS NOT NULL AND rule_id IS NOT NULL GROUP BY rule_id`).raw()
+  const unlabelled = db.prepare<[], number>(UNLABELLED).pluck()
 
   return {
     list(f: RuleFilter): RulePage {
@@ -47,7 +52,15 @@ export function createRuleRepository(db: Db, moves: Pick<MoveRepository, 'refres
            ORDER BY dueCount DESC, x.sender_key LIMIT ${LIMIT}`
         )
         .all(...params)
-      return { total: totals.total, automaticCount: totals.automatic, manualDueCount: totals.due, rows: rows.map((r) => ({ ...r, automatic: r.automatic === 1 })) }
+      const counts = new Map(wideDue.all())
+      return {
+        total: totals.total,
+        automaticCount: totals.automatic,
+        manualDueCount: totals.due,
+        rows: rows.map((r) => ({ ...r, automatic: r.automatic === 1 })),
+        wide: wideRules.all().map((r) => ({ ...r, dueCount: counts.get(r.id) ?? 0 })),
+        unlabelledCount: unlabelled.get()!
+      }
     },
 
     /** Turn one rule, or with `senderKey` null every matching rule, on or off. Returns how many changed. */

@@ -33,7 +33,7 @@ const accounts = useAccountsStore()
 const sync = useSyncStore()
 const notify = useNotifications()
 
-const options = reactive({ show: 'undecided' as Show, groupBy: 'sender' as 'sender' | 'domain', preset: 'all' as 'all' | 'few' | 'unread', sort: 'count' as 'count' | 'size' | 'recent' })
+const options = reactive({ show: 'undecided' as Show, groupBy: 'sender' as 'sender' | 'domain', preset: 'all' as 'all' | 'few' | 'unread' | 'lists', sort: 'count' as 'count' | 'size' | 'recent' })
 const search = ref('')
 const appliedSearch = useDebounced(search)
 const filter = computed(() => ({ show: options.show, groupBy: options.groupBy, preset: options.preset, search: appliedSearch.value }))
@@ -221,6 +221,7 @@ onBeforeUnmount(() => {
             <option value="all">All senders</option>
             <option value="few">Fewer than 5 messages</option>
             <option value="unread">Nothing ever read</option>
+            <option value="lists">Mailing lists</option>
           </select>
           <select v-model="options.groupBy" class="select select-sm w-full" aria-label="Group by" title="Senders at providers such as Gmail are always kept separate">
             <option value="sender">By address</option>
@@ -235,6 +236,7 @@ onBeforeUnmount(() => {
           <span v-else-if="page" class="self-center pr-1 text-right text-xs text-base-content/60 tabular-nums">{{ plural(page.matching.messageCount, 'message') }}, {{ formatSize(page.matching.totalSize) }}</span>
         </div>
 
+        <p v-if="page?.unlabelledCount && options.preset === 'lists'" class="px-4 pb-2 text-xs text-base-content/70">{{ plural(page.unlabelledCount, 'message') }} not checked for mailing lists yet. <RouterLink to="/accounts" class="link">Synchronise the folder</RouterLink> to check them.</p>
         <p v-if="page && !page.rows.length" class="p-6 text-center text-sm text-base-content/70">
           <template v-if="!accounts.synced.length">Senders to review appear here once a folder has been synchronised. <RouterLink to="/accounts" class="link">Go to Accounts</RouterLink></template>
           <template v-else-if="narrowed">No senders match.</template>
@@ -249,6 +251,7 @@ onBeforeUnmount(() => {
                 <span class="min-w-0 flex-1">
                   <span class="flex items-center gap-2">
                     <span class="flex-1 truncate font-medium">{{ options.groupBy === 'domain' && g.senderCount > 1 ? g.key : g.name || g.key || '(no sender)' }}</span>
+                    <span v-if="g.isList" class="badge badge-ghost badge-xs" title="Mostly mailing list email: it has an unsubscribe option">List</span>
                     <span v-if="g.flaggedCount" class="text-brand flex items-center gap-0.5 text-xs" :title="`${plural(g.flaggedCount, 'flagged message')}`"><AppIcon name="flag" :size="12" />{{ formatCount(g.flaggedCount) }}</span>
                     <span class="tabular-nums">{{ formatCount(g.messageCount) }}</span>
                   </span>
@@ -275,6 +278,7 @@ onBeforeUnmount(() => {
                 <p class="text-[13px] text-base-content/70 tabular-nums">
                   {{ plural(current.messageCount, 'message') }} · {{ formatSize(current.totalSize) }} ·
                   {{ current.unreadCount === current.messageCount ? 'none read' : `${formatCount(current.messageCount - current.unreadCount)} read` }}
+                  <template v-if="current.isList"> · mailing list</template>
                   <template v-if="current.flaggedCount"> · <span class="text-brand">{{ formatCount(current.flaggedCount) }} flagged</span></template>
                   · {{ formatDate(current.firstReceivedAt) }} to {{ formatDate(current.lastReceivedAt) }}
                 </p>
