@@ -1,4 +1,4 @@
-import type { AppInfo, StartupState } from '@shared/domain'
+import type { AlertSound, AppInfo, StartupState } from '@shared/domain'
 import type { AppContext } from '../context'
 import type { HandlerMap } from './registry'
 
@@ -8,6 +8,8 @@ export interface HostServices {
   openLogFolder(): Promise<void>
   getStartup(): StartupState
   setStartup(enabled: boolean): StartupState
+  /** Shows a notification with this sound. */
+  testSound(sound: AlertSound): Promise<void>
   logRendererError(report: { source: string; message: string; stack: string | null }): void
 }
 
@@ -56,6 +58,10 @@ export function createHandlers({ repos, services }: AppContext, host: HostServic
     'rules:tryWide': (rule) => services.cleanup.tryRule(rule),
     'rules:saveWide': ({ id, rule }) => repos.wideRules.save(id, rule),
     'rules:deleteWide': ({ id }) => repos.wideRules.remove(id),
-    'rules:setWideAutomatic': ({ id, automatic }) => repos.wideRules.setAutomatic(id, automatic)
+    'rules:setWideAutomatic': ({ id, automatic }) => repos.wideRules.setAutomatic(id, automatic),
+    'alerts:list': () => repos.alerts.all(),
+    'alerts:save': ({ id, alert }) => repos.alerts.save(id, alert),
+    'alerts:delete': ({ id }) => repos.alerts.remove(id),
+    'alerts:test': ({ sound }) => host.testSound(sound)
   }
 }

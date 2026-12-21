@@ -4,11 +4,13 @@
  * handler per channel (enforced by types) and validates input at runtime.
  */
 import { z } from 'zod'
-import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, StartupState, SyncStatus, WideRuleTrial } from '../domain'
+import type { Account, AppInfo, AppSettings, CleanupAge, CleanupPage, CleanupPlan, CleanupRun, CleanupStatus, CleanupTotal, ConnectionTestResult, DashboardSummary, DecisionRecord, Folder, MessageRow, Page, RulePage, SenderRow, SoundAlert, StartupState, SyncStatus, WideRuleTrial } from '../domain'
 import {
   accountIdSchema,
   accountSaveSchema,
   accountTestSchema,
+  alertSaveSchema,
+  alertTestSchema,
   cleanupAgeSchema,
   cleanupDecideSchema,
   cleanupPlanSchema,
@@ -87,7 +89,11 @@ export const ipcContract = {
   /** A new rule, or one whose meaning changes, is not automatic. */
   'rules:saveWide': def<void>()(wideRuleSaveSchema),
   'rules:deleteWide': def<void>()(idInputSchema),
-  'rules:setWideAutomatic': def<void>()(wideRuleAutomaticSchema)
+  'rules:setWideAutomatic': def<void>()(wideRuleAutomaticSchema),
+  'alerts:list': def<SoundAlert[]>()(none),
+  'alerts:save': def<void>()(alertSaveSchema),
+  'alerts:delete': def<void>()(idInputSchema),
+  'alerts:test': def<void>()(alertTestSchema)
 } satisfies Record<IpcChannel, ChannelDef<z.ZodType, unknown>>
 
 export type IpcContract = typeof ipcContract

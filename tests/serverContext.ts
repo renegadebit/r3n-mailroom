@@ -6,6 +6,7 @@ import { createImapEngine } from '../src/main/engine/imapEngine'
 import { connectEngine, serveEngine, type Port } from '../src/main/engine/rpc'
 import type { MailEngine } from '../src/main/engine/types'
 import { startImapServer } from './imapServer.mjs'
+import type { ContextOptions } from '../src/main/context'
 import { accountInput, makeContext, until } from './helpers'
 
 /** The engine behind its message protocol, with structured cloning, as in the app but without a process. */
@@ -34,10 +35,10 @@ export async function serve(options: Parameters<typeof startImapServer>[0] = {})
   return server
 }
 
-export async function setup(options: Parameters<typeof startImapServer>[0] = {}) {
+export async function setup(options: Parameters<typeof startImapServer>[0] = {}, context: Partial<ContextOptions> = {}) {
   const server = await serve(options)
   const engine = overRpc(createImapEngine({ ca: server.ca, flagBatch: 50, messageBatch: 20, moveBatch: 20 }))
-  const ctx = makeContext({ engine })
+  const ctx = makeContext({ engine, ...context })
   const security = options?.secure === false ? ('starttls' as const) : ('tls' as const)
   const connection = { host: 'localhost', port: server.port, security, username: server.username, password: server.password }
   const account = await ctx.services.accounts.save(accountInput(connection))

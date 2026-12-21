@@ -305,6 +305,21 @@ export interface RulePage extends Page<Rule> {
   unlabelledCount: number
 }
 
+/** Sounds that come with Windows. */
+export const ALERT_SOUNDS = ['mail', 'message', 'reminder', 'text', 'alarm'] as const
+export type AlertSound = (typeof ALERT_SOUNDS)[number]
+
+export interface SoundAlertFields {
+  /** Text to find in the subject of new email, in any letter case. */
+  contains: string
+  sound: AlertSound
+  enabled: boolean
+}
+
+export interface SoundAlert extends SoundAlertFields {
+  id: number
+}
+
 export interface DashboardSummary {
   messageCount: number
   unreadCount: number

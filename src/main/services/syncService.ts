@@ -5,6 +5,7 @@ import { AppError, notFound } from '../errors'
 import type { AccountRepository } from '../repositories/accountRepository'
 import type { FolderRepository } from '../repositories/folderRepository'
 import type { SyncRepository, SyncTarget } from '../repositories/syncRepository'
+import type { AlertService } from './alertService'
 import type { CredentialService } from './credentialService'
 import type { JobQueue } from './jobQueue'
 
@@ -15,6 +16,7 @@ interface Deps {
   credentials: CredentialService
   engine: MailEngine
   queue: JobQueue
+  alerts: AlertService
   onProgress: (status: SyncStatus) => void
   logger: { error(message: string, err?: unknown): void }
 }
@@ -30,7 +32,7 @@ interface Job {
 const PROGRESS_INTERVAL_MS = 150
 
 /** Copies folders from the server one at a time. Nothing here writes to the server. */
-export function createSyncService({ accounts, folders, store, credentials, engine, queue, onProgress, logger }: Deps) {
+export function createSyncService({ accounts, folders, store, credentials, engine, queue, alerts, onProgress, logger }: Deps) {
   /** The latest job of each folder, kept after it ends so the outcome stays visible. */
   const jobs = new Map<number, Job>()
 
@@ -49,6 +51,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
     }
 
     let full = true
+    let watching: ReturnType<AlertService['watch']> | undefined
     /** A local failure (disk full, say) must not be reported as a server problem. */
     let storeError: unknown
     const guard = <A extends unknown[], R>(write: (...args: A) => R) =>
@@ -69,6 +72,7 @@ export function createSyncService({ accounts, folders, store, credentials, engin
       const account = accounts.get(status.accountId)
       const folder = folders.get(status.folderId)
       if (!account || !folder) throw notFound('Folder', status.folderId)
+      watching = alerts.watch(folder, account.email)
       const { host, port, security, username } = account
       const password = await credentials.read(account.id)
       const target: SyncTarget = { accountId: account.id, folderId: folder.id, uidValidity: 0 }
@@ -102,7 +106,9 @@ export function createSyncService({ accounts, folders, store, credentials, engin
           report(true)
         }),
         messages: guard((batch, skipped) => {
-          status.added += store.insertBatch(target, batch)
+          const added = store.insertBatch(target, batch)
+          status.added += added.length
+          watching?.added(added)
           status.skipped += skipped
           status.processed += batch.length + skipped
           report()
@@ -123,6 +129,8 @@ export function createSyncService({ accounts, folders, store, credentials, engin
         }
       }
     }
+    // Also after a failure: what arrived before it is stored, so it will not count as new again.
+    watching?.ended()
     report(true)
   }
 

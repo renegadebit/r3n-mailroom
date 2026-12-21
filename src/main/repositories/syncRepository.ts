@@ -89,8 +89,8 @@ export function createSyncRepository(db: Db) {
     return { missing, updated }
   })
 
-  const insertBatchTx = db.transaction((target: SyncTarget, batch: RemoteMessage[]): number => {
-    let added = 0
+  const insertBatchTx = db.transaction((target: SyncTarget, batch: RemoteMessage[]): RemoteMessage[] => {
+    const added: RemoteMessage[] = []
     for (const m of batch) {
       const senderKey = normaliseAddress(m.senderAddress)
       addSender.run(senderKey, organisationOf(senderKey))
@@ -103,7 +103,7 @@ export function createSyncRepository(db: Db) {
         isFlagged: m.isFlagged ? 1 : 0,
         isList: m.isList ? 1 : 0
       }
-      if (insert.run(row).changes) added++
+      if (insert.run(row).changes) added.push(m)
       else setList.run(row)
     }
     return added
@@ -120,7 +120,8 @@ export function createSyncRepository(db: Db) {
     applyFlags: (target: SyncTarget, batch: RemoteFlags[]) => applyFlagsTx(target, batch),
     /** Only call once every UID on the server has been through applyFlags. */
     removeUnseen: (folderId: number): number => deleteUnseen.run(folderId).changes,
-    insertBatch: (target: SyncTarget, batch: RemoteMessage[]): number => insertBatchTx(target, batch),
+    /** Returns those that were not stored yet. */
+    insertBatch: (target: SyncTarget, batch: RemoteMessage[]): RemoteMessage[] => insertBatchTx(target, batch),
     finish: (folderId: number, full = true): void => void finish.run({ id: folderId, full: full ? 1 : 0 })
   }
 }

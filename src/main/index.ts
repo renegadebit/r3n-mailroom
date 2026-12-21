@@ -13,6 +13,7 @@ import { createLogger, type Logger } from './log'
 import { osCipher } from './osCipher'
 import { runSmokeTest } from './smoke'
 import { getStartup, HIDDEN_ARG, setStartup } from './startup'
+import { showToast } from './toast'
 import { createTray, type AppTray } from './tray'
 import { loadWindowState, trackWindowState } from './windowState'
 
@@ -64,7 +65,11 @@ function registerIpc(database: Db): void {
     cipher: osCipher,
     logger,
     onSyncProgress: (status) => notifyRenderer('sync:progress', status),
-    onCleanupProgress: (status) => notifyRenderer('cleanup:progress', status)
+    onCleanupProgress: (status) => notifyRenderer('cleanup:progress', status),
+    onRing: ({ sound, sender, subject, others }) => {
+      const lines = others ? [subject, `and ${others} more`] : [subject]
+      showToast({ title: sender || 'New email', lines, sound, onClick: openWindow }).catch((err: unknown) => logger.error('A sound alert failed', err))
+    }
   })
   const handlers = createHandlers(context, {
     getAppInfo: () => ({
@@ -80,6 +85,7 @@ function registerIpc(database: Db): void {
     openLogFolder: () => openFolder(logDir()),
     getStartup,
     setStartup,
+    testSound: (sound) => showToast({ title: 'R3N Mailroom', lines: ['This is how new email will sound.'], sound, onClick: openWindow }),
     logRendererError: (report) => logger.error(`Renderer: ${report.source}: ${report.message}`, report.stack ?? undefined)
   })
 
@@ -156,6 +162,9 @@ function openWindow(): void {
   mainWindow.show()
   mainWindow.focus()
 }
+
+// Windows shows notifications only for a known app: this is the `appId` the installer gives the shortcut.
+if (process.platform === 'win32') app.setAppUserModelId('uk.r3n.mailroom')
 
 if (!isSmokeTest && !app.requestSingleInstanceLock()) {
   app.quit()

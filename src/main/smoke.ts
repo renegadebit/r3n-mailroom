@@ -29,7 +29,10 @@ export function runSmokeTest(win: BrowserWindow): void {
       if (result.schemaVersion !== LATEST_SCHEMA_VERSION) return fail('schema not migrated')
       trayImage() // throws if the icon is missing
       const shots = process.env.R3N_SMOKE_SCREENSHOTS
-      if (shots) await takeScreenshots(win, shots)
+      if (shots) {
+        await win.webContents.executeJavaScript(`(${seedScreenshotData.toString()})()`)
+        await takeScreenshots(win, shots)
+      }
       clearTimeout(timer)
       console.log('[smoke] PASS')
       app.exit(0)
@@ -77,6 +80,24 @@ async function inPage(account: unknown) {
   if (messages.data?.total !== inbox.messageCount || !messages.data.total) return failed('synchronised messages do not match the server')
   if (!senders.data?.total) return failed('no senders')
   return { failure: null, schemaVersion: info.data.schemaVersion as number, messages: messages.data.total as number, senders: senders.data.total as number }
+}
+
+/** Example decisions only, in the smoke runner's disposable synthetic mailbox. Never moves mail. */
+async function seedScreenshotData(): Promise<void> {
+  const bridge = (globalThis as unknown as { r3n: { invoke(c: string, i: unknown): Promise<any> } }).r3n
+  const invoke = async (channel: string, input: unknown) => {
+    const result = await bridge.invoke(channel, input)
+    if (!result.ok) throw new Error(`${channel}: ${result.error.message}`)
+  }
+  for (const [key, decision, keepDays] of [
+    ['offers@shop.example', 'expire', 30],
+    ['ci@builds.example', 'archive', null],
+    ['ann@example.com', 'protect', null]
+  ] as const) {
+    await invoke('cleanup:decide', { filter: {}, key, decision, keepDays })
+  }
+  await invoke('rules:saveWide', { id: null, rule: { action: 'trash', listsOnly: true, readOnly: true, olderThanDays: 90, largerThanMb: null } })
+  await invoke('alerts:save', { id: null, alert: { contains: 'Your parcel', sound: 'mail', enabled: true } })
 }
 
 async function takeScreenshots(win: BrowserWindow, dir: string): Promise<void> {

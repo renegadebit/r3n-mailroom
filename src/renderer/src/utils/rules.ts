@@ -1,4 +1,6 @@
-import type { WideRuleFields } from '@shared/domain'
+import type { AlertSound, WideRuleFields } from '@shared/domain'
+
+export const SOUND_LABELS: Record<AlertSound, string> = { mail: 'New mail', message: 'Message', reminder: 'Reminder', text: 'Text message', alarm: 'Alarm (keeps ringing)' }
 
 /** For example "Bin read mailing list email older than 90 days". */
 export function describeRule(r: WideRuleFields): string {

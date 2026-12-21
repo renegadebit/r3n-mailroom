@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_SYNC_MINUTES, CLEANUP_ACTIONS, CLEANUP_DECISIONS, CLEANUP_PARTS, CONNECTION_SECURITY, PAGE_SIZES, WIDE_ACTIONS } from './domain'
+import { ALERT_SOUNDS, AUTO_SYNC_MINUTES, CLEANUP_ACTIONS, CLEANUP_DECISIONS, CLEANUP_PARTS, CONNECTION_SECURITY, PAGE_SIZES, WIDE_ACTIONS } from './domain'
 
 const id = z.number().int().positive()
 // eslint-disable-next-line no-control-regex
@@ -123,6 +123,11 @@ export const wideRuleSchema = z
 /** `id` is null for a new rule. */
 export const wideRuleSaveSchema = z.object({ id: id.nullable(), rule: wideRuleSchema }).strict()
 export const wideRuleAutomaticSchema = z.object({ id, automatic: z.boolean() }).strict()
+
+const alertSound = z.enum(ALERT_SOUNDS)
+/** `id` is null for a new alert. */
+export const alertSaveSchema = z.object({ id: id.nullable(), alert: z.object({ contains: line(200), sound: alertSound, enabled: z.boolean() }).strict() }).strict()
+export const alertTestSchema = z.object({ sound: alertSound }).strict()
 
 export const MESSAGE_SORTS = ['sender', 'subject', 'received', 'account', 'folder', 'size'] as const
 export type MessageSort = (typeof MESSAGE_SORTS)[number]

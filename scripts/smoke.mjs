@@ -22,7 +22,7 @@ const env = {
   R3N_SMOKE_CA: caFile,
   R3N_SMOKE_ACCOUNT: JSON.stringify({
     test: connection,
-    save: { ...connection, name: 'Smoke test', email: 'me@example.com', password: server.password }
+    save: { ...connection, name: process.env.R3N_SMOKE_SCREENSHOTS ? 'Demo mailbox' : 'Smoke test', email: 'me@example.com', password: server.password }
   }),
   R3N_DB_PATH: join(dir, 'smoke.sqlite')
 }

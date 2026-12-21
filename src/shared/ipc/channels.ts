@@ -41,7 +41,11 @@ export const IPC_CHANNELS = [
   'rules:tryWide',
   'rules:saveWide',
   'rules:deleteWide',
-  'rules:setWideAutomatic'
+  'rules:setWideAutomatic',
+  'alerts:list',
+  'alerts:save',
+  'alerts:delete',
+  'alerts:test'
 ] as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number]

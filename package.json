@@ -1,8 +1,8 @@
 {
   "name": "r3n-mailroom",
   "productName": "R3N Mailroom",
-  "version": "0.2.1",
-  "description": "Local-first desktop email management: organise, review and clean up mail by sender",
+  "version": "0.3.0",
+  "description": "A fast, local-first email organiser and filter system, taking a similar approach to R3N Ledger for email organisation.",
   "main": "./out/main/index.js",
   "author": "R3N",
   "license": "GPL-3.0-or-later",
